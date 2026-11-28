@@ -1,0 +1,6 @@
+{
+  "name": "IVAA",
+  "description": "IVAA Architects & Interiors — Luxury Architecture & Interior Design Management Platform (Design. Build. Manage.)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

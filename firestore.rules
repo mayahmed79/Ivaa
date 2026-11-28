@@ -1,0 +1,887 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitive helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTs(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isReqString(data, field, minLen, maxLen) {
+      return (field in data) && data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen;
+    }
+
+    function isNonNegNumber(data, field) {
+      return (field in data) && (data[field] is int || data[field] is float) && data[field] >= 0;
+    }
+
+    // Bootstrapped admin email (verified required) OR server-enforced admins collection
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'mayahmed79@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ========================
+    // 1. ADMINS (RBAC Registry)
+    // ========================
+    function isValidAdminGrant(data) {
+      return isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'email', 3, 200) &&
+             isValidTs(data.createdAt);
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(adminUid) && isValidAdminGrant(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['userId', 'email', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'createdAt']);
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(adminUid) && isAdmin();
+    }
+
+    // ========================
+    // 2. USERS
+    // ========================
+    function isValidUserProfile(data) {
+      return isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'displayName', 1, 120) &&
+             isReqString(data, 'email', 3, 200) &&
+             isOptString(data, 'phone', 30) &&
+             data.role in ['ADMIN', 'STAFF', 'CUSTOMER'] &&
+             data.approvalStatus in ['APPROVED', 'PENDING', 'REJECTED'] &&
+             data.language in ['en', 'ta'] &&
+             data.notificationsEnabled is bool &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'approvalStatus', 'language', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'role', 'approvalStatus', 'language', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
+                       (
+                         isAdmin() ||
+                         (
+                           request.auth.uid == userId &&
+                           incoming().userId == request.auth.uid &&
+                           (
+                             (incoming().role == 'CUSTOMER' && incoming().approvalStatus == 'APPROVED') ||
+                             (incoming().role == 'STAFF' && incoming().approvalStatus == 'PENDING')
+                           )
+                         )
+                       );
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'role', 'approvalStatus', 'language', 'notificationsEnabled', 'updatedAt'])
+                         ) ||
+                         (
+                           request.auth.uid == userId &&
+                           incoming().role == existing().role &&
+                           incoming().approvalStatus == existing().approvalStatus &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'language', 'notificationsEnabled', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
+    }
+
+    // ========================
+    // 3. CUSTOMERS
+    // ========================
+    function isValidCustomer(data) {
+      return isReqString(data, 'customerCode', 2, 40) &&
+             isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'name', 1, 120) &&
+             isReqString(data, 'email', 3, 200) &&
+             isReqString(data, 'phone', 4, 30) &&
+             isOptString(data, 'address', 300) &&
+             isOptString(data, 'city', 100) &&
+             isOptString(data, 'notes', 1000) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /customers/{customerId} {
+      allow get: if isSignedIn() && isValidId(customerId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(customerId) && isValidCustomer(incoming()) &&
+                       incoming().keys().hasAll(['customerCode', 'userId', 'name', 'email', 'phone', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['customerCode', 'userId', 'name', 'email', 'phone', 'address', 'city', 'notes', 'createdAt', 'updatedAt']) &&
+                       (isAdmin() || incoming().userId == request.auth.uid);
+
+      allow update: if isSignedIn() && isValidId(customerId) && isValidCustomer(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().customerCode == existing().customerCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phone', 'address', 'city', 'notes', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'city', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(customerId) && isAdmin();
+    }
+
+    // ========================
+    // 4. STAFF
+    // ========================
+    function isValidStaff(data) {
+      return isReqString(data, 'staffCode', 2, 40) &&
+             isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'name', 1, 120) &&
+             isReqString(data, 'email', 3, 200) &&
+             isOptString(data, 'phone', 30) &&
+             isReqString(data, 'designation', 1, 100) &&
+             isOptString(data, 'department', 100) &&
+             data.status in ['Active', 'On Leave', 'Inactive'] &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /staff/{staffId} {
+      allow get: if isSignedIn() && isValidId(staffId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(staffId) && isValidStaff(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['staffCode', 'userId', 'name', 'email', 'designation', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['staffCode', 'userId', 'name', 'email', 'phone', 'designation', 'department', 'status', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(staffId) && isValidStaff(incoming()) && isAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().staffCode == existing().staffCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phone', 'designation', 'department', 'status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(staffId) && isAdmin();
+    }
+
+    // ========================
+    // 5. STAFF APPLICATIONS
+    // ========================
+    function isValidStaffApplication(data) {
+      return isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'name', 1, 120) &&
+             isReqString(data, 'email', 3, 200) &&
+             isOptString(data, 'phone', 30) &&
+             isReqString(data, 'designation', 1, 100) &&
+             (!('experienceYears' in data) || data.experienceYears == null || ((data.experienceYears is int || data.experienceYears is float) && data.experienceYears >= 0 && data.experienceYears <= 60)) &&
+             isOptString(data, 'notes', 1000) &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isOptString(data, 'reviewedBy', 128) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /staffApplications/{applicationId} {
+      allow get: if isSignedIn() && isValidId(applicationId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(applicationId) && isValidStaffApplication(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'name', 'email', 'designation', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'email', 'phone', 'designation', 'experienceYears', 'notes', 'status', 'reviewedBy', 'createdAt', 'updatedAt']) &&
+                       (isAdmin() || (incoming().userId == request.auth.uid && incoming().status == 'PENDING'));
+
+      allow update: if isSignedIn() && isValidId(applicationId) && isValidStaffApplication(incoming()) && isAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'notes', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(applicationId) && isAdmin();
+    }
+
+    // ========================
+    // 6. ENQUIRIES
+    // ========================
+    function isValidEnquiry(data) {
+      return isReqString(data, 'enquiryCode', 2, 40) &&
+             isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'customerName', 1, 120) &&
+             isReqString(data, 'email', 3, 200) &&
+             isReqString(data, 'phone', 4, 30) &&
+             isReqString(data, 'serviceRequired', 1, 100) &&
+             isReqString(data, 'projectLocation', 1, 200) &&
+             isReqString(data, 'propertyType', 1, 100) &&
+             isNonNegNumber(data, 'approxBudget') &&
+             isOptString(data, 'description', 2000) &&
+             (!('referenceImageUris' in data) || data.referenceImageUris == null || (data.referenceImageUris is list && data.referenceImageUris.size() <= 5 && (data.referenceImageUris.size() == 0 || data.referenceImageUris[0] is string))) &&
+             data.status in ['New', 'Contacted', 'Discussion', 'Quotation Sent', 'Converted', 'Rejected'] &&
+             isOptString(data, 'followUpNotes', 2000) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /enquiries/{enquiryId} {
+      allow get: if isSignedIn() && isValidId(enquiryId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(enquiryId) && isValidEnquiry(incoming()) &&
+                       incoming().keys().hasAll(['enquiryCode', 'userId', 'customerName', 'email', 'phone', 'serviceRequired', 'projectLocation', 'propertyType', 'approxBudget', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['enquiryCode', 'userId', 'customerName', 'email', 'phone', 'serviceRequired', 'projectLocation', 'propertyType', 'approxBudget', 'description', 'referenceImageUris', 'status', 'followUpNotes', 'createdAt', 'updatedAt']) &&
+                       (isAdmin() || (incoming().userId == request.auth.uid && incoming().status == 'New'));
+
+      allow update: if isSignedIn() && isValidId(enquiryId) && isValidEnquiry(incoming()) && isAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().enquiryCode == existing().enquiryCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'followUpNotes', 'approxBudget', 'description', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(enquiryId) && isAdmin();
+    }
+
+    // ========================
+    // 7. PROJECTS
+    // ========================
+    function isValidProject(data) {
+      return isReqString(data, 'projectCode', 2, 40) &&
+             isReqString(data, 'name', 1, 160) &&
+             isReqString(data, 'customerUserId', 1, 128) &&
+             isReqString(data, 'customerName', 1, 120) &&
+             isReqString(data, 'location', 1, 200) &&
+             data.category in ['Architecture', 'Interior Design', 'Residential', 'Commercial', 'Renovation'] &&
+             data.status in ['Planning', 'Design', 'Approval', 'In Progress', 'On Hold', 'Completed'] &&
+             isNonNegNumber(data, 'budget') &&
+             isOptString(data, 'startDate', 40) &&
+             isOptString(data, 'expectedCompletion', 40) &&
+             data.assignedStaffUids is list && data.assignedStaffUids.size() <= 20 &&
+             (data.assignedStaffUids.size() == 0 || data.assignedStaffUids[0] is string) &&
+             isOptString(data, 'assignedStaffNames', 500) &&
+             isOptString(data, 'description', 2000) &&
+             (data.progressPercent is int || data.progressPercent is float) && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+             data.customerVisible is bool &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && (
+        isAdmin() ||
+        (existing().customerUserId == request.auth.uid && existing().customerVisible == true) ||
+        (request.auth.uid in existing().assignedStaffUids)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (existing().customerUserId == request.auth.uid && existing().customerVisible == true) ||
+        (request.auth.uid in existing().assignedStaffUids)
+      );
+
+      allow create: if isSignedIn() && isValidId(projectId) && isValidProject(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['projectCode', 'name', 'customerUserId', 'customerName', 'location', 'category', 'status', 'budget', 'assignedStaffUids', 'progressPercent', 'customerVisible', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['projectCode', 'name', 'customerUserId', 'customerName', 'location', 'category', 'status', 'budget', 'startDate', 'expectedCompletion', 'assignedStaffUids', 'assignedStaffNames', 'description', 'progressPercent', 'customerVisible', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(projectId) && isValidProject(incoming()) &&
+                       incoming().projectCode == existing().projectCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'customerUserId', 'customerName', 'location', 'category', 'status', 'budget', 'startDate', 'expectedCompletion', 'assignedStaffUids', 'assignedStaffNames', 'description', 'progressPercent', 'customerVisible', 'updatedAt'])
+                         ) ||
+                         (
+                           request.auth.uid in existing().assignedStaffUids &&
+                           existing().status != 'Completed' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['progressPercent', 'status', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(projectId) && isAdmin();
+    }
+
+    // ========================
+    // 8. PROJECT UPDATES
+    // ========================
+    function isValidProjectUpdate(data) {
+      return isReqString(data, 'projectId', 1, 128) &&
+             isReqString(data, 'projectName', 1, 160) &&
+             isReqString(data, 'customerUserId', 1, 128) &&
+             data.assignedStaffUids is list && data.assignedStaffUids.size() <= 20 &&
+             (data.assignedStaffUids.size() == 0 || data.assignedStaffUids[0] is string) &&
+             isReqString(data, 'authorUserId', 1, 128) &&
+             isReqString(data, 'authorName', 1, 120) &&
+             isReqString(data, 'authorRole', 1, 30) &&
+             isReqString(data, 'title', 1, 200) &&
+             isReqString(data, 'summary', 1, 2000) &&
+             isOptString(data, 'photoUri', 500) &&
+             isOptString(data, 'documentLabel', 200) &&
+             data.approvedForCustomer is bool &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /projectUpdates/{updateId} {
+      allow get: if isSignedIn() && isValidId(updateId) && (
+        isAdmin() ||
+        (existing().customerUserId == request.auth.uid && existing().approvedForCustomer == true) ||
+        (request.auth.uid in existing().assignedStaffUids)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (existing().customerUserId == request.auth.uid && existing().approvedForCustomer == true) ||
+        (request.auth.uid in existing().assignedStaffUids)
+      );
+
+      allow create: if isSignedIn() && isValidId(updateId) && isValidProjectUpdate(incoming()) &&
+                       incoming().keys().hasAll(['projectId', 'projectName', 'customerUserId', 'assignedStaffUids', 'authorUserId', 'authorName', 'authorRole', 'title', 'summary', 'approvedForCustomer', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['projectId', 'projectName', 'customerUserId', 'assignedStaffUids', 'authorUserId', 'authorName', 'authorRole', 'title', 'summary', 'photoUri', 'documentLabel', 'approvedForCustomer', 'createdAt', 'updatedAt']) &&
+                       exists(/databases/$(database)/documents/projects/$(incoming().projectId)) &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().authorUserId == request.auth.uid &&
+                           incoming().approvedForCustomer == false &&
+                           request.auth.uid in get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.assignedStaffUids
+                         )
+                       );
+
+      allow update: if isSignedIn() && isValidId(updateId) && isValidProjectUpdate(incoming()) && isAdmin() &&
+                       incoming().projectId == existing().projectId &&
+                       incoming().authorUserId == existing().authorUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'photoUri', 'documentLabel', 'approvedForCustomer', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(updateId) && isAdmin();
+    }
+
+    // ========================
+    // 9. MILESTONES
+    // ========================
+    function isValidMilestone(data) {
+      return isReqString(data, 'projectId', 1, 128) &&
+             isReqString(data, 'customerUserId', 1, 128) &&
+             data.assignedStaffUids is list && data.assignedStaffUids.size() <= 20 &&
+             (data.assignedStaffUids.size() == 0 || data.assignedStaffUids[0] is string) &&
+             isReqString(data, 'title', 1, 200) &&
+             isReqString(data, 'dueDate', 1, 40) &&
+             data.status in ['Pending', 'In Progress', 'Completed'] &&
+             (data.progressPercent is int || data.progressPercent is float) && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+             data.approvedForCustomer is bool &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /milestones/{milestoneId} {
+      allow get: if isSignedIn() && isValidId(milestoneId) && (
+        isAdmin() ||
+        (existing().customerUserId == request.auth.uid && existing().approvedForCustomer == true) ||
+        (request.auth.uid in existing().assignedStaffUids)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        (existing().customerUserId == request.auth.uid && existing().approvedForCustomer == true) ||
+        (request.auth.uid in existing().assignedStaffUids)
+      );
+
+      allow create: if isSignedIn() && isValidId(milestoneId) && isValidMilestone(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['projectId', 'customerUserId', 'assignedStaffUids', 'title', 'dueDate', 'status', 'progressPercent', 'approvedForCustomer', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['projectId', 'customerUserId', 'assignedStaffUids', 'title', 'dueDate', 'status', 'progressPercent', 'approvedForCustomer', 'createdAt', 'updatedAt']) &&
+                       exists(/databases/$(database)/documents/projects/$(incoming().projectId));
+
+      allow update: if isSignedIn() && isValidId(milestoneId) && isValidMilestone(incoming()) &&
+                       incoming().projectId == existing().projectId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueDate', 'status', 'progressPercent', 'approvedForCustomer', 'assignedStaffUids', 'updatedAt'])
+                         ) ||
+                         (
+                           request.auth.uid in existing().assignedStaffUids &&
+                           existing().status != 'Completed' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progressPercent', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(milestoneId) && isAdmin();
+    }
+
+    // ========================
+    // 10. TASKS
+    // ========================
+    function isValidTask(data) {
+      return isReqString(data, 'projectId', 1, 128) &&
+             isReqString(data, 'projectName', 1, 160) &&
+             isReqString(data, 'assignedToUserId', 1, 128) &&
+             isReqString(data, 'assignedToName', 1, 120) &&
+             isReqString(data, 'title', 1, 200) &&
+             isOptString(data, 'description', 1500) &&
+             data.priority in ['Low', 'Medium', 'High'] &&
+             data.status in ['Pending', 'In Progress', 'Completed'] &&
+             isReqString(data, 'dueDate', 1, 40) &&
+             isOptString(data, 'progressNotes', 1500) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && (isAdmin() || existing().assignedToUserId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().assignedToUserId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(taskId) && isValidTask(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['projectId', 'projectName', 'assignedToUserId', 'assignedToName', 'title', 'priority', 'status', 'dueDate', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['projectId', 'projectName', 'assignedToUserId', 'assignedToName', 'title', 'description', 'priority', 'status', 'dueDate', 'progressNotes', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(taskId) && isValidTask(incoming()) &&
+                       incoming().projectId == existing().projectId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['assignedToUserId', 'assignedToName', 'title', 'description', 'priority', 'status', 'dueDate', 'progressNotes', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().assignedToUserId == request.auth.uid &&
+                           existing().status != 'Completed' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progressNotes', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(taskId) && isAdmin();
+    }
+
+    // ========================
+    // 11. ATTENDANCE
+    // ========================
+    function isValidAttendance(data) {
+      return isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'staffName', 1, 120) &&
+             isReqString(data, 'dateKey', 8, 20) &&
+             isReqString(data, 'checkInTime', 1, 30) &&
+             isOptString(data, 'checkOutTime', 30) &&
+             isOptString(data, 'siteLocation', 200) &&
+             data.status in ['Present', 'Half Day', 'Remote', 'Absent'] &&
+             isOptString(data, 'notes', 500) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /attendance/{attendanceId} {
+      allow get: if isSignedIn() && isValidId(attendanceId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'staffName', 'dateKey', 'checkInTime', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'staffName', 'dateKey', 'checkInTime', 'checkOutTime', 'siteLocation', 'status', 'notes', 'createdAt', 'updatedAt']) &&
+                       (isAdmin() || incoming().userId == request.auth.uid);
+
+      allow update: if isSignedIn() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().dateKey == existing().dateKey &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['checkInTime', 'checkOutTime', 'siteLocation', 'status', 'notes', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['checkOutTime', 'siteLocation', 'notes', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(attendanceId) && isAdmin();
+    }
+
+    // ========================
+    // 12. LEAVE REQUESTS
+    // ========================
+    function isValidLeaveRequest(data) {
+      return isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'staffName', 1, 120) &&
+             data.leaveType in ['Casual', 'Sick', 'Earned'] &&
+             isReqString(data, 'fromDate', 4, 30) &&
+             isReqString(data, 'toDate', 4, 30) &&
+             isReqString(data, 'reason', 2, 1000) &&
+             data.status in ['Pending', 'Approved', 'Rejected'] &&
+             isOptString(data, 'adminRemarks', 500) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /leaveRequests/{leaveId} {
+      allow get: if isSignedIn() && isValidId(leaveId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(leaveId) && isValidLeaveRequest(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'staffName', 'leaveType', 'fromDate', 'toDate', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'staffName', 'leaveType', 'fromDate', 'toDate', 'reason', 'status', 'adminRemarks', 'createdAt', 'updatedAt']) &&
+                       (isAdmin() || (incoming().userId == request.auth.uid && incoming().status == 'Pending'));
+
+      allow update: if isSignedIn() && isValidId(leaveId) && isValidLeaveRequest(incoming()) && isAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminRemarks', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(leaveId) && isAdmin();
+    }
+
+    // ========================
+    // 13. QUOTATIONS
+    // ========================
+    function isValidQuotation(data) {
+      return isReqString(data, 'documentNumber', 2, 50) &&
+             isReqString(data, 'customerUserId', 1, 128) &&
+             isReqString(data, 'customerName', 1, 120) &&
+             isOptString(data, 'customerPhone', 30) &&
+             isOptString(data, 'customerEmail', 200) &&
+             isOptString(data, 'projectId', 128) &&
+             isReqString(data, 'projectName', 1, 160) &&
+             data.lineItems is list && data.lineItems.size() <= 30 &&
+             isNonNegNumber(data, 'materialCharges') &&
+             isNonNegNumber(data, 'labourCharges') &&
+             isNonNegNumber(data, 'discount') &&
+             isNonNegNumber(data, 'gstPercent') && data.gstPercent <= 100 &&
+             isNonNegNumber(data, 'gstAmount') &&
+             isNonNegNumber(data, 'grandTotal') &&
+             isOptString(data, 'terms', 2000) &&
+             data.status in ['Draft', 'Sent', 'Approved', 'Rejected'] &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /quotations/{quotationId} {
+      allow get: if isSignedIn() && isValidId(quotationId) && (isAdmin() || existing().customerUserId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().customerUserId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(quotationId) && isValidQuotation(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['documentNumber', 'customerUserId', 'customerName', 'projectName', 'lineItems', 'materialCharges', 'labourCharges', 'discount', 'gstPercent', 'gstAmount', 'grandTotal', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['documentNumber', 'customerUserId', 'customerName', 'customerPhone', 'customerEmail', 'projectId', 'projectName', 'lineItems', 'materialCharges', 'labourCharges', 'discount', 'gstPercent', 'gstAmount', 'grandTotal', 'terms', 'status', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(quotationId) && isValidQuotation(incoming()) &&
+                       incoming().documentNumber == existing().documentNumber &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'customerPhone', 'customerEmail', 'projectId', 'projectName', 'lineItems', 'materialCharges', 'labourCharges', 'discount', 'gstPercent', 'gstAmount', 'grandTotal', 'terms', 'status', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().customerUserId == request.auth.uid &&
+                           existing().status == 'Sent' &&
+                           incoming().status in ['Approved', 'Rejected'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(quotationId) && isAdmin();
+    }
+
+    // ========================
+    // 14. INVOICES
+    // ========================
+    function isValidInvoice(data) {
+      return isReqString(data, 'documentNumber', 2, 50) &&
+             isReqString(data, 'customerUserId', 1, 128) &&
+             isReqString(data, 'customerName', 1, 120) &&
+             isOptString(data, 'customerPhone', 30) &&
+             isOptString(data, 'customerEmail', 200) &&
+             isOptString(data, 'projectId', 128) &&
+             isReqString(data, 'projectName', 1, 160) &&
+             data.lineItems is list && data.lineItems.size() <= 30 &&
+             isNonNegNumber(data, 'materialCharges') &&
+             isNonNegNumber(data, 'labourCharges') &&
+             isNonNegNumber(data, 'discount') &&
+             isNonNegNumber(data, 'gstPercent') && data.gstPercent <= 100 &&
+             isNonNegNumber(data, 'gstAmount') &&
+             isNonNegNumber(data, 'grandTotal') &&
+             isNonNegNumber(data, 'amountPaid') &&
+             isNonNegNumber(data, 'remainingBalance') &&
+             isOptString(data, 'dueDate', 40) &&
+             isOptString(data, 'terms', 2000) &&
+             data.status in ['Draft', 'Issued', 'Partially Paid', 'Paid', 'Overdue'] &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /invoices/{invoiceId} {
+      allow get: if isSignedIn() && isValidId(invoiceId) && (isAdmin() || existing().customerUserId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().customerUserId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(invoiceId) && isValidInvoice(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['documentNumber', 'customerUserId', 'customerName', 'projectName', 'lineItems', 'materialCharges', 'labourCharges', 'discount', 'gstPercent', 'gstAmount', 'grandTotal', 'amountPaid', 'remainingBalance', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['documentNumber', 'customerUserId', 'customerName', 'customerPhone', 'customerEmail', 'projectId', 'projectName', 'lineItems', 'materialCharges', 'labourCharges', 'discount', 'gstPercent', 'gstAmount', 'grandTotal', 'amountPaid', 'remainingBalance', 'dueDate', 'terms', 'status', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(invoiceId) && isValidInvoice(incoming()) && isAdmin() &&
+                       incoming().documentNumber == existing().documentNumber &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'customerPhone', 'customerEmail', 'projectId', 'projectName', 'lineItems', 'materialCharges', 'labourCharges', 'discount', 'gstPercent', 'gstAmount', 'grandTotal', 'amountPaid', 'remainingBalance', 'dueDate', 'terms', 'status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(invoiceId) && isAdmin();
+    }
+
+    // ========================
+    // 15. PAYMENTS
+    // ========================
+    function isValidPayment(data) {
+      return isReqString(data, 'paymentCode', 2, 50) &&
+             isReqString(data, 'customerUserId', 1, 128) &&
+             isReqString(data, 'customerName', 1, 120) &&
+             isOptString(data, 'projectId', 128) &&
+             isReqString(data, 'projectName', 1, 160) &&
+             isOptString(data, 'invoiceId', 128) &&
+             data.paymentType in ['Advance', 'Project', 'Milestone', 'Final'] &&
+             isNonNegNumber(data, 'amount') && data.amount > 0 &&
+             data.method in ['Bank Transfer', 'Cheque', 'Cash', 'UPI Ref'] &&
+             isOptString(data, 'referenceNumber', 100) &&
+             isReqString(data, 'paymentDate', 4, 40) &&
+             isOptString(data, 'notes', 500) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (isAdmin() || existing().customerUserId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().customerUserId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(paymentId) && isValidPayment(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['paymentCode', 'customerUserId', 'customerName', 'projectName', 'paymentType', 'amount', 'method', 'paymentDate', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['paymentCode', 'customerUserId', 'customerName', 'projectId', 'projectName', 'invoiceId', 'paymentType', 'amount', 'method', 'referenceNumber', 'paymentDate', 'notes', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(paymentId) && isValidPayment(incoming()) && isAdmin() &&
+                       incoming().paymentCode == existing().paymentCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['paymentType', 'amount', 'method', 'referenceNumber', 'paymentDate', 'notes', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(paymentId) && isAdmin();
+    }
+
+    // ========================
+    // 16. EXPENSES (Admin only)
+    // ========================
+    function isValidExpense(data) {
+      return isReqString(data, 'expenseCode', 2, 50) &&
+             isOptString(data, 'projectId', 128) &&
+             isReqString(data, 'projectName', 1, 160) &&
+             isOptString(data, 'vendorId', 128) &&
+             isOptString(data, 'vendorName', 120) &&
+             data.category in ['Material', 'Labour', 'Vendor', 'Site', 'Office'] &&
+             isNonNegNumber(data, 'amount') && data.amount > 0 &&
+             isReqString(data, 'expenseDate', 4, 40) &&
+             isOptString(data, 'description', 1000) &&
+             data.status in ['Paid', 'Pending'] &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isSignedIn() && isValidId(expenseId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(expenseId) && isValidExpense(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['expenseCode', 'projectName', 'category', 'amount', 'expenseDate', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['expenseCode', 'projectId', 'projectName', 'vendorId', 'vendorName', 'category', 'amount', 'expenseDate', 'description', 'status', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(expenseId) && isValidExpense(incoming()) && isAdmin() &&
+                       incoming().expenseCode == existing().expenseCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['projectId', 'projectName', 'vendorId', 'vendorName', 'category', 'amount', 'expenseDate', 'description', 'status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(expenseId) && isAdmin();
+    }
+
+    // ========================
+    // 17. VENDORS (Admin only)
+    // ========================
+    function isValidVendor(data) {
+      return isReqString(data, 'vendorCode', 2, 50) &&
+             isReqString(data, 'name', 1, 140) &&
+             isReqString(data, 'contactPerson', 1, 120) &&
+             isReqString(data, 'phone', 4, 30) &&
+             isOptString(data, 'email', 200) &&
+             isReqString(data, 'materialSpecialty', 1, 200) &&
+             isNonNegNumber(data, 'totalPurchased') &&
+             isNonNegNumber(data, 'totalPaid') &&
+             isNonNegNumber(data, 'pendingBalance') &&
+             isOptString(data, 'notes', 1000) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /vendors/{vendorId} {
+      allow get: if isSignedIn() && isValidId(vendorId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(vendorId) && isValidVendor(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['vendorCode', 'name', 'contactPerson', 'phone', 'materialSpecialty', 'totalPurchased', 'totalPaid', 'pendingBalance', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['vendorCode', 'name', 'contactPerson', 'phone', 'email', 'materialSpecialty', 'totalPurchased', 'totalPaid', 'pendingBalance', 'notes', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(vendorId) && isValidVendor(incoming()) && isAdmin() &&
+                       incoming().vendorCode == existing().vendorCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contactPerson', 'phone', 'email', 'materialSpecialty', 'totalPurchased', 'totalPaid', 'pendingBalance', 'notes', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(vendorId) && isAdmin();
+    }
+
+    // ========================
+    // 18. CONSULTATION BOOKINGS & CONFIRMED SLOTS
+    // ========================
+    function isValidBooking(data) {
+      return isReqString(data, 'bookingCode', 2, 50) &&
+             isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'customerName', 1, 120) &&
+             isReqString(data, 'phone', 4, 30) &&
+             isOptString(data, 'email', 200) &&
+             isReqString(data, 'serviceType', 1, 120) &&
+             isReqString(data, 'preferredDate', 6, 30) &&
+             isReqString(data, 'timeSlot', 3, 40) &&
+             isReqString(data, 'slotKey', 8, 80) &&
+             isOptString(data, 'notes', 1000) &&
+             data.status in ['Pending', 'Confirmed', 'Rescheduled', 'Rejected', 'Completed'] &&
+             isOptString(data, 'adminNotes', 1000) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /consultationBookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(bookingId) && isValidBooking(incoming()) &&
+                       incoming().keys().hasAll(['bookingCode', 'userId', 'customerName', 'phone', 'serviceType', 'preferredDate', 'timeSlot', 'slotKey', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['bookingCode', 'userId', 'customerName', 'phone', 'email', 'serviceType', 'preferredDate', 'timeSlot', 'slotKey', 'notes', 'status', 'adminNotes', 'createdAt', 'updatedAt']) &&
+                       !exists(/databases/$(database)/documents/confirmedSlots/$(incoming().slotKey)) &&
+                       (isAdmin() || (incoming().userId == request.auth.uid && incoming().status == 'Pending'));
+
+      allow update: if isSignedIn() && isValidId(bookingId) && isValidBooking(incoming()) && isAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().bookingCode == existing().bookingCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['preferredDate', 'timeSlot', 'slotKey', 'status', 'adminNotes', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(bookingId) && isAdmin();
+    }
+
+    function isValidConfirmedSlot(data) {
+      return isReqString(data, 'bookingId', 1, 128) &&
+             isReqString(data, 'preferredDate', 6, 30) &&
+             isReqString(data, 'timeSlot', 3, 40) &&
+             isValidTs(data.createdAt);
+    }
+
+    match /confirmedSlots/{slotKey} {
+      // PII-free slot availability check for booking form; Admin manages slot locks
+      allow get: if isSignedIn() && isValidId(slotKey);
+      allow list: if isSignedIn() && (isAdmin() || existing().preferredDate >= '');
+      allow create: if isSignedIn() && isValidId(slotKey) && isValidConfirmedSlot(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['bookingId', 'preferredDate', 'timeSlot', 'createdAt']) &&
+                       incoming().keys().hasOnly(['bookingId', 'preferredDate', 'timeSlot', 'createdAt']);
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(slotKey) && isAdmin();
+    }
+
+    // ========================
+    // 19. NOTIFICATIONS
+    // ========================
+    function isValidNotification(data) {
+      return isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'title', 1, 160) &&
+             isReqString(data, 'message', 1, 1000) &&
+             isReqString(data, 'category', 1, 60) &&
+             isOptString(data, 'relatedId', 128) &&
+             data.read is bool &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'title', 'message', 'category', 'read', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'message', 'category', 'relatedId', 'read', 'createdAt', 'updatedAt']) &&
+                       (isAdmin() || incoming().userId == request.auth.uid);
+
+      allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'read', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    // ========================
+    // 20. COMPANY SETTINGS
+    // ========================
+    function isValidCompanySettings(data) {
+      return isReqString(data, 'companyName', 1, 160) &&
+             isReqString(data, 'tagline', 1, 120) &&
+             isReqString(data, 'address', 1, 400) &&
+             isReqString(data, 'phone', 4, 40) &&
+             isReqString(data, 'email', 3, 200) &&
+             isOptString(data, 'gstNumber', 40) &&
+             isReqString(data, 'invoicePrefix', 1, 20) &&
+             isReqString(data, 'quotationPrefix', 1, 20) &&
+             isOptString(data, 'defaultTerms', 2000) &&
+             data.gstEnabled is bool &&
+             isNonNegNumber(data, 'defaultGstPercent') && data.defaultGstPercent <= 100 &&
+             data.staffCanUploadPhotos is bool &&
+             data.staffCanUpdateMilestones is bool &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /companySettings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && (settingId == 'default' || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(settingId) && isValidCompanySettings(incoming()) && isAdmin() &&
+                       incoming().keys().hasAll(['companyName', 'tagline', 'address', 'phone', 'email', 'invoicePrefix', 'quotationPrefix', 'gstEnabled', 'defaultGstPercent', 'staffCanUploadPhotos', 'staffCanUpdateMilestones', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['companyName', 'tagline', 'address', 'phone', 'email', 'gstNumber', 'invoicePrefix', 'quotationPrefix', 'defaultTerms', 'gstEnabled', 'defaultGstPercent', 'staffCanUploadPhotos', 'staffCanUpdateMilestones', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(settingId) && isValidCompanySettings(incoming()) && isAdmin() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'tagline', 'address', 'phone', 'email', 'gstNumber', 'invoicePrefix', 'quotationPrefix', 'defaultTerms', 'gstEnabled', 'defaultGstPercent', 'staffCanUploadPhotos', 'staffCanUpdateMilestones', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(settingId) && isAdmin();
+    }
+  }
+}

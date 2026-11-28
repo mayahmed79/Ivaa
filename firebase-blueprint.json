@@ -1,0 +1,444 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated IVAA user profile with server-enforced role and approval status",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Full display name" },
+        "email": { "type": "string", "description": "Verified email address" },
+        "phone": { "type": "string", "description": "Phone number" },
+        "role": { "type": "string", "enum": ["ADMIN", "STAFF", "CUSTOMER"] },
+        "approvalStatus": { "type": "string", "enum": ["APPROVED", "PENDING", "REJECTED"] },
+        "language": { "type": "string", "enum": ["en", "ta"] },
+        "notificationsEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "email", "role", "approvalStatus", "language", "notificationsEnabled", "createdAt", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Server-enforced admin registry document keyed by UID",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "createdAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "IVAA client directory entry with unique customer code",
+      "type": "object",
+      "properties": {
+        "customerCode": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerCode", "userId", "name", "email", "phone", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Approved architect, designer, or site engineer",
+      "type": "object",
+      "properties": {
+        "staffCode": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "designation": { "type": "string" },
+        "department": { "type": "string" },
+        "status": { "type": "string", "enum": ["Active", "On Leave", "Inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["staffCode", "userId", "name", "email", "designation", "status", "createdAt", "updatedAt"]
+    },
+    "StaffApplication": {
+      "title": "StaffApplication",
+      "description": "Pending staff onboarding request requiring Admin approval",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "designation": { "type": "string" },
+        "experienceYears": { "type": "number" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "designation", "status", "createdAt", "updatedAt"]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Customer architecture or interior design enquiry",
+      "type": "object",
+      "properties": {
+        "enquiryCode": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "serviceRequired": { "type": "string" },
+        "projectLocation": { "type": "string" },
+        "propertyType": { "type": "string" },
+        "approxBudget": { "type": "number" },
+        "description": { "type": "string" },
+        "referenceImageUris": { "type": "array" },
+        "status": { "type": "string", "enum": ["New", "Contacted", "Discussion", "Quotation Sent", "Converted", "Rejected"] },
+        "followUpNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enquiryCode", "userId", "customerName", "email", "phone", "serviceRequired", "projectLocation", "propertyType", "approxBudget", "status", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Architecture or interior design project with customer & staff scoping",
+      "type": "object",
+      "properties": {
+        "projectCode": { "type": "string" },
+        "name": { "type": "string" },
+        "customerUserId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "location": { "type": "string" },
+        "category": { "type": "string", "enum": ["Architecture", "Interior Design", "Residential", "Commercial", "Renovation"] },
+        "status": { "type": "string", "enum": ["Planning", "Design", "Approval", "In Progress", "On Hold", "Completed"] },
+        "budget": { "type": "number" },
+        "startDate": { "type": "string" },
+        "expectedCompletion": { "type": "string" },
+        "assignedStaffUids": { "type": "array" },
+        "assignedStaffNames": { "type": "string" },
+        "description": { "type": "string" },
+        "progressPercent": { "type": "number" },
+        "customerVisible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectCode", "name", "customerUserId", "customerName", "location", "category", "status", "budget", "assignedStaffUids", "progressPercent", "customerVisible", "createdAt", "updatedAt"]
+    },
+    "ProjectUpdate": {
+      "title": "ProjectUpdate",
+      "description": "Site progress report, photo log, or shared document update",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "customerUserId": { "type": "string" },
+        "assignedStaffUids": { "type": "array" },
+        "authorUserId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "documentLabel": { "type": "string" },
+        "approvedForCustomer": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "projectName", "customerUserId", "assignedStaffUids", "authorUserId", "authorName", "authorRole", "title", "summary", "approvedForCustomer", "createdAt", "updatedAt"]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Deliverable milestone within a project",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "customerUserId": { "type": "string" },
+        "assignedStaffUids": { "type": "array" },
+        "title": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Completed"] },
+        "progressPercent": { "type": "number" },
+        "approvedForCustomer": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "customerUserId", "assignedStaffUids", "title", "dueDate", "status", "progressPercent", "approvedForCustomer", "createdAt", "updatedAt"]
+    },
+    "ProjectTask": {
+      "title": "ProjectTask",
+      "description": "Actionable task assigned to a staff member",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "assignedToUserId": { "type": "string" },
+        "assignedToName": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High"] },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Completed"] },
+        "dueDate": { "type": "string" },
+        "progressNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "projectName", "assignedToUserId", "assignedToName", "title", "priority", "status", "dueDate", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily staff attendance check-in and check-out record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "checkInTime": { "type": "string" },
+        "checkOutTime": { "type": "string" },
+        "siteLocation": { "type": "string" },
+        "status": { "type": "string", "enum": ["Present", "Half Day", "Remote", "Absent"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "staffName", "dateKey", "checkInTime", "status", "createdAt", "updatedAt"]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Staff leave request reviewed by Admin",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "leaveType": { "type": "string", "enum": ["Casual", "Sick", "Earned"] },
+        "fromDate": { "type": "string" },
+        "toDate": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "adminRemarks": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "staffName", "leaveType", "fromDate", "toDate", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "IVAA-branded project quotation with INR line-item totals",
+      "type": "object",
+      "properties": {
+        "documentNumber": { "type": "string" },
+        "customerUserId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "lineItems": { "type": "array" },
+        "materialCharges": { "type": "number" },
+        "labourCharges": { "type": "number" },
+        "discount": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "terms": { "type": "string" },
+        "status": { "type": "string", "enum": ["Draft", "Sent", "Approved", "Rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["documentNumber", "customerUserId", "customerName", "projectName", "lineItems", "materialCharges", "labourCharges", "discount", "gstPercent", "gstAmount", "grandTotal", "status", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "IVAA-branded project invoice with INR totals and payment balance",
+      "type": "object",
+      "properties": {
+        "documentNumber": { "type": "string" },
+        "customerUserId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "lineItems": { "type": "array" },
+        "materialCharges": { "type": "number" },
+        "labourCharges": { "type": "number" },
+        "discount": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "gstAmount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "dueDate": { "type": "string" },
+        "terms": { "type": "string" },
+        "status": { "type": "string", "enum": ["Draft", "Issued", "Partially Paid", "Paid", "Overdue"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["documentNumber", "customerUserId", "customerName", "projectName", "lineItems", "materialCharges", "labourCharges", "discount", "gstPercent", "gstAmount", "grandTotal", "amountPaid", "remainingBalance", "status", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Recorded client payment receipt in INR (no PINs/OTPs)",
+      "type": "object",
+      "properties": {
+        "paymentCode": { "type": "string" },
+        "customerUserId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "invoiceId": { "type": "string" },
+        "paymentType": { "type": "string", "enum": ["Advance", "Project", "Milestone", "Final"] },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["Bank Transfer", "Cheque", "Cash", "UPI Ref"] },
+        "referenceNumber": { "type": "string" },
+        "paymentDate": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentCode", "customerUserId", "customerName", "projectName", "paymentType", "amount", "method", "paymentDate", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Project, material, labour, or vendor expense in INR",
+      "type": "object",
+      "properties": {
+        "expenseCode": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "vendorId": { "type": "string" },
+        "vendorName": { "type": "string" },
+        "category": { "type": "string", "enum": ["Material", "Labour", "Vendor", "Site", "Office"] },
+        "amount": { "type": "number" },
+        "expenseDate": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["Paid", "Pending"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["expenseCode", "projectName", "category", "amount", "expenseDate", "status", "createdAt", "updatedAt"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Material supplier or contractor profile",
+      "type": "object",
+      "properties": {
+        "vendorCode": { "type": "string" },
+        "name": { "type": "string" },
+        "contactPerson": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "materialSpecialty": { "type": "string" },
+        "totalPurchased": { "type": "number" },
+        "totalPaid": { "type": "number" },
+        "pendingBalance": { "type": "number" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["vendorCode", "name", "contactPerson", "phone", "materialSpecialty", "totalPurchased", "totalPaid", "pendingBalance", "createdAt", "updatedAt"]
+    },
+    "ConsultationBooking": {
+      "title": "ConsultationBooking",
+      "description": "Customer consultation appointment request",
+      "type": "object",
+      "properties": {
+        "bookingCode": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "serviceType": { "type": "string" },
+        "preferredDate": { "type": "string" },
+        "timeSlot": { "type": "string" },
+        "slotKey": { "type": "string" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Rescheduled", "Rejected", "Completed"] },
+        "adminNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingCode", "userId", "customerName", "phone", "serviceType", "preferredDate", "timeSlot", "slotKey", "status", "createdAt", "updatedAt"]
+    },
+    "ConfirmedSlot": {
+      "title": "ConfirmedSlot",
+      "description": "PII-free confirmed consultation slot lock preventing double-booking",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "preferredDate": { "type": "string" },
+        "timeSlot": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "preferredDate", "timeSlot", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "User-scoped notification item",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string" },
+        "relatedId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "category", "read", "createdAt", "updatedAt"]
+    },
+    "CompanySettings": {
+      "title": "CompanySettings",
+      "description": "Configurable IVAA company profile, GST settings, and staff permissions",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string" },
+        "tagline": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "gstNumber": { "type": "string" },
+        "invoicePrefix": { "type": "string" },
+        "quotationPrefix": { "type": "string" },
+        "defaultTerms": { "type": "string" },
+        "gstEnabled": { "type": "boolean" },
+        "defaultGstPercent": { "type": "number" },
+        "staffCanUploadPhotos": { "type": "boolean" },
+        "staffCanUpdateMilestones": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyName", "tagline", "address", "phone", "email", "invoicePrefix", "quotationPrefix", "gstEnabled", "defaultGstPercent", "staffCanUploadPhotos", "staffCanUpdateMilestones", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles and RBAC role status" },
+    "/admins/{adminUid}": { "schema": { "$ref": "#/entities/AdminGrant" }, "description": "Server-enforced admin UID registry" },
+    "/customers/{customerId}": { "schema": { "$ref": "#/entities/Customer" }, "description": "Customer directory" },
+    "/staff/{staffId}": { "schema": { "$ref": "#/entities/StaffMember" }, "description": "Approved staff directory" },
+    "/staffApplications/{applicationId}": { "schema": { "$ref": "#/entities/StaffApplication" }, "description": "Staff approval requests" },
+    "/enquiries/{enquiryId}": { "schema": { "$ref": "#/entities/Enquiry" }, "description": "Customer project enquiries" },
+    "/projects/{projectId}": { "schema": { "$ref": "#/entities/Project" }, "description": "Architecture & interior design projects" },
+    "/projectUpdates/{updateId}": { "schema": { "$ref": "#/entities/ProjectUpdate" }, "description": "Site updates, photos & documents" },
+    "/milestones/{milestoneId}": { "schema": { "$ref": "#/entities/Milestone" }, "description": "Project milestones" },
+    "/tasks/{taskId}": { "schema": { "$ref": "#/entities/ProjectTask" }, "description": "Assigned staff tasks" },
+    "/attendance/{attendanceId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Staff attendance logs" },
+    "/leaveRequests/{leaveId}": { "schema": { "$ref": "#/entities/LeaveRequest" }, "description": "Staff leave requests" },
+    "/quotations/{quotationId}": { "schema": { "$ref": "#/entities/Quotation" }, "description": "IVAA branded quotations" },
+    "/invoices/{invoiceId}": { "schema": { "$ref": "#/entities/Invoice" }, "description": "IVAA branded invoices" },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Client payment receipts" },
+    "/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Project & vendor expenses" },
+    "/vendors/{vendorId}": { "schema": { "$ref": "#/entities/Vendor" }, "description": "Supplier & vendor profiles" },
+    "/consultationBookings/{bookingId}": { "schema": { "$ref": "#/entities/ConsultationBooking" }, "description": "Customer consultation bookings" },
+    "/confirmedSlots/{slotKey}": { "schema": { "$ref": "#/entities/ConfirmedSlot" }, "description": "Confirmed consultation slot locks" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/AppNotification" }, "description": "Role-scoped notifications" },
+    "/companySettings/{settingId}": { "schema": { "$ref": "#/entities/CompanySettings" }, "description": "IVAA company settings" }
+  }
+}
