@@ -144,16 +144,38 @@ dependencies {
 }
 
 abstract class EnsureDebugKeystoreTask : org.gradle.api.DefaultTask() {
-  @get:org.gradle.api.tasks.Internal
-  abstract val keystorePath: org.gradle.api.provider.Property<String>
+  @get:org.gradle.api.tasks.OutputFile
+  abstract val keystoreFile: org.gradle.api.file.RegularFileProperty
 
   @get:org.gradle.api.tasks.Internal
   abstract val base64KeystorePath: org.gradle.api.provider.Property<String>
 
+  private fun resolveKeytool(): String {
+    val javaHome = System.getProperty("java.home")
+    val keytoolName = if (System.getProperty("os.name").lowercase().contains("win")) "keytool.exe" else "keytool"
+    return File(javaHome, "bin/$keytoolName").takeIf { it.exists() }?.absolutePath ?: keytoolName
+  }
+
+  private fun isValidDebugKeystore(keytoolPath: String, file: File): Boolean {
+    if (!file.exists() || file.length() <= 0L) return false
+    return runCatching {
+      val proc = ProcessBuilder(
+        keytoolPath,
+        "-list",
+        "-keystore", file.absolutePath,
+        "-storepass", "android",
+        "-alias", "androiddebugkey"
+      ).redirectErrorStream(true).start()
+      proc.inputStream.bufferedReader().readText()
+      proc.waitFor() == 0
+    }.getOrDefault(false)
+  }
+
   @org.gradle.api.tasks.TaskAction
   fun ensureKeystore() {
-    val target = File(keystorePath.get())
-    if (target.exists() && target.length() > 0L) return
+    val target = keystoreFile.get().asFile
+    val keytoolPath = resolveKeytool()
+    if (isValidDebugKeystore(keytoolPath, target)) return
 
     val encoded = File(base64KeystorePath.get())
     if (encoded.exists() && encoded.length() > 0L) {
@@ -164,18 +186,17 @@ abstract class EnsureDebugKeystoreTask : org.gradle.api.DefaultTask() {
       if (decoded != null && decoded.isNotEmpty()) {
         target.parentFile?.mkdirs()
         target.writeBytes(decoded)
-        return
+        if (isValidDebugKeystore(keytoolPath, target)) return
       }
     }
 
     target.parentFile?.mkdirs()
     if (target.exists()) target.delete()
-    val javaHome = System.getProperty("java.home")
-    val keytoolName = if (System.getProperty("os.name").lowercase().contains("win")) "keytool.exe" else "keytool"
-    val keytoolPath = File(javaHome, "bin/$keytoolName").takeIf { it.exists() }?.absolutePath ?: keytoolName
     val process = ProcessBuilder(
       keytoolPath,
       "-genkeypair",
+      "-noprompt",
+      "-storetype", "PKCS12",
       "-keystore", target.absolutePath,
       "-storepass", "android",
       "-alias", "androiddebugkey",
@@ -187,23 +208,25 @@ abstract class EnsureDebugKeystoreTask : org.gradle.api.DefaultTask() {
     ).redirectErrorStream(true).start()
     val output = process.inputStream.bufferedReader().readText()
     val exitCode = process.waitFor()
-    if (exitCode != 0) {
+    if (exitCode != 0 || !isValidDebugKeystore(keytoolPath, target)) {
       throw org.gradle.api.GradleException("Failed to generate default debug.keystore (exit $exitCode):\n$output")
     }
   }
 }
 
 val ensureDebugKeystore = tasks.register<EnsureDebugKeystoreTask>("ensureDebugKeystore") {
-  keystorePath.set(rootProject.layout.projectDirectory.file("debug.keystore").asFile.absolutePath)
+  keystoreFile.set(rootProject.layout.projectDirectory.file("debug.keystore"))
   base64KeystorePath.set(rootProject.layout.projectDirectory.file("debug.keystore.base64").asFile.absolutePath)
-  outputs.upToDateWhen {
-    val f = File(keystorePath.get())
-    f.exists() && f.length() > 0L
-  }
 }
 
 tasks.matching {
-  it.name in setOf("validateSigningDebug", "signingConfigWriterDebug", "packageDebug")
+  it.name in setOf(
+    "validateSigningDebug",
+    "signingConfigWriterDebug",
+    "writeDebugSigningConfigVersions",
+    "packageDebug",
+    "packageDebugAndroidTest"
+  )
 }.configureEach {
   dependsOn(ensureDebugKeystore)
 }
