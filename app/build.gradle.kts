@@ -153,17 +153,23 @@ abstract class EnsureDebugKeystoreTask : org.gradle.api.DefaultTask() {
   @org.gradle.api.tasks.TaskAction
   fun ensureKeystore() {
     val target = File(keystorePath.get())
-    if (target.exists()) return
+    if (target.exists() && target.length() > 0L) return
 
     val encoded = File(base64KeystorePath.get())
-    if (encoded.exists()) {
-      val cleanBase64 = encoded.readText().replace("\\s".toRegex(), "")
-      target.parentFile?.mkdirs()
-      target.writeBytes(Base64.getDecoder().decode(cleanBase64))
-      return
+    if (encoded.exists() && encoded.length() > 0L) {
+      val decoded = runCatching {
+        val cleanBase64 = encoded.readText().replace("\\s".toRegex(), "")
+        Base64.getDecoder().decode(cleanBase64)
+      }.getOrNull()
+      if (decoded != null && decoded.isNotEmpty()) {
+        target.parentFile?.mkdirs()
+        target.writeBytes(decoded)
+        return
+      }
     }
 
     target.parentFile?.mkdirs()
+    if (target.exists()) target.delete()
     val javaHome = System.getProperty("java.home")
     val keytoolName = if (System.getProperty("os.name").lowercase().contains("win")) "keytool.exe" else "keytool"
     val keytoolPath = File(javaHome, "bin/$keytoolName").takeIf { it.exists() }?.absolutePath ?: keytoolName
@@ -190,9 +196,15 @@ abstract class EnsureDebugKeystoreTask : org.gradle.api.DefaultTask() {
 val ensureDebugKeystore = tasks.register<EnsureDebugKeystoreTask>("ensureDebugKeystore") {
   keystorePath.set(rootProject.layout.projectDirectory.file("debug.keystore").asFile.absolutePath)
   base64KeystorePath.set(rootProject.layout.projectDirectory.file("debug.keystore.base64").asFile.absolutePath)
+  outputs.upToDateWhen {
+    val f = File(keystorePath.get())
+    f.exists() && f.length() > 0L
+  }
 }
 
-tasks.matching { it.name == "validateSigningDebug" }.configureEach {
+tasks.matching {
+  it.name in setOf("validateSigningDebug", "signingConfigWriterDebug", "packageDebug")
+}.configureEach {
   dependsOn(ensureDebugKeystore)
 }
 
