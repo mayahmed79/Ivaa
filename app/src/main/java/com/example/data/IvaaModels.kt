@@ -407,12 +407,29 @@ data class AppNotification(
 
 @Keep
 @IgnoreExtraProperties
+data class CustomerActivityEvent(
+    @DocumentId val id: String = "",
+    val customerId: String = "",
+    val customerName: String = "",
+    val phoneNumber: String = "",
+    val activityType: String = "Customer Login",
+    val timestampDisplay: String = "",
+    val readByAdmin: Boolean = false,
+    val dedupKey: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+fun formatDateTimeNow(): String =
+    SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
+
+@Keep
+@IgnoreExtraProperties
 data class CompanySettings(
     @DocumentId val id: String = "default",
     val companyName: String = "IVAA Architects & Interiors",
     val tagline: String = "Design. Build. Manage.",
-    val address: String = "Configure studio address in Settings",
-    val phone: String = "+91 00000 00000",
+    val address: String = "No. 42, Cathedral Garden Avenue, Chennai",
+    val phone: String = "+91 98400 10001",
     val email: String = "studio@ivaa.in",
     val gstNumber: String = "",
     val invoicePrefix: String = "IVAA-INV",
@@ -426,11 +443,39 @@ data class CompanySettings(
 )
 
 object IvaaCatalog {
-    val projectCategories = listOf("Architecture", "Interior Design", "Residential", "Commercial", "Renovation")
+    val projectCategories = listOf(
+        "Architecture & Planning",
+        "Residential Construction",
+        "Commercial Construction",
+        "Interior Design",
+        "Home Renovation",
+        "Office Renovation",
+        "Kitchen Design",
+        "Bedroom Design",
+        "Living Room Design",
+        "Modular Interiors",
+        "Turnkey Projects",
+        "3D Design & Visualization",
+        "Consultation Services"
+    )
     val projectStatuses = listOf("Planning", "Design", "Approval", "In Progress", "On Hold", "Completed")
     val enquiryStatuses = listOf("New", "Contacted", "Discussion", "Quotation Sent", "Converted", "Rejected")
-    val propertyTypes = listOf("Luxury Villa", "Penthouse / Apartment", "Commercial Studio", "Boutique Hotel", "Bespoke Renovation")
-    val consultationServices = listOf("Architectural Concept", "Turnkey Interior Design", "Residential Planning", "Commercial Space Design", "Renovation Advisory")
+    val propertyTypes = listOf("Luxury Villa", "Penthouse / Apartment", "Independent Home", "Commercial Studio", "Office / Retail", "Renovation Project")
+    val consultationServices = listOf(
+        "Architecture & Planning",
+        "Residential Construction",
+        "Commercial Construction",
+        "Interior Design",
+        "Home Renovation",
+        "Office Renovation",
+        "Kitchen Design",
+        "Bedroom Design",
+        "Living Room Design",
+        "Modular Interiors",
+        "Turnkey Projects",
+        "3D Design & Visualization",
+        "Consultation Services"
+    )
     val consultationTimeSlots = listOf("10:00 AM", "11:30 AM", "02:00 PM", "03:30 PM", "05:00 PM")
     val expenseCategories = listOf("Material", "Labour", "Vendor", "Site", "Office")
     val paymentTypes = listOf("Advance", "Project", "Milestone", "Final")

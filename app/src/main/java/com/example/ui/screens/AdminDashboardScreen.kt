@@ -32,6 +32,8 @@ fun AdminDashboardScreen(
     payments: List<Payment>,
     expenses: List<Expense>,
     consultations: List<ConsultationBooking>,
+    customerActivities: List<CustomerActivityEvent> = emptyList(),
+    unreadNotificationCount: Int = 0,
     onQuickAction: (String) -> Unit
 ) {
     val s = LocalIvaaStrings.current
@@ -44,8 +46,11 @@ fun AdminDashboardScreen(
     val totalPending = invoices.sumOf { it.remainingBalance }
     val totalExpenses = expenses.sumOf { it.amount }
 
-    // Recent activities derived live from Firestore records
+    // Recent activities derived live from database records
     val activities = buildList {
+        customerActivities.take(3).forEach {
+            add("${it.activityType}: ${it.customerName} (${it.phoneNumber}) • ${it.timestampDisplay}")
+        }
         enquiries.take(2).forEach { add("Enquiry ${it.enquiryCode} — ${it.customerName} (${it.status})") }
         projects.take(2).forEach { add("Project ${it.name} — ${it.progressPercent}% (${it.status})") }
         payments.take(2).forEach { add("Payment ${formatInr(it.amount)} — ${it.customerName}") }
@@ -73,6 +78,23 @@ fun AdminDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IvaaLogoHorizontal(iconSize = 40.dp, showSubtitle = true)
+                    if (unreadNotificationCount > 0) {
+                        Surface(
+                            onClick = { onQuickAction("notifications") },
+                            shape = RoundedCornerShape(999.dp),
+                            color = ChampagneGoldSoft,
+                            border = BorderStroke(1.dp, ChampagneGold)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Outlined.NotificationsActive, contentDescription = "Alerts", tint = ChampagneGoldDark, modifier = Modifier.size(16.dp))
+                                Text("$unreadNotificationCount New", style = MaterialTheme.typography.labelSmall, color = DeepCharcoal)
+                            }
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
@@ -102,12 +124,58 @@ fun AdminDashboardScreen(
             }
         }
 
+        // Real-Time Customer Activity Alerts Card
+        item {
+            IvaaSectionHeader(
+                title = "Live Customer Activity",
+                actionLabel = "Alert History",
+                onActionClick = { onQuickAction("notifications") }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            if (customerActivities.isEmpty()) {
+                IvaaEmptyState(
+                    title = "No Customer Activity Yet",
+                    subtitle = "Real-time customer registrations, logins, and enquiries will notify you here immediately.",
+                    icon = Icons.Outlined.NotificationsActive
+                )
+            } else {
+                IvaaCard(containerColor = PureWhite) {
+                    customerActivities.take(4).forEachIndexed { idx, ev ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(ev.customerName, style = MaterialTheme.typography.titleSmall, color = DeepCharcoal)
+                                Text(ev.phoneNumber, style = MaterialTheme.typography.bodySmall, color = ChampagneGoldDark)
+                                Text(ev.timestampDisplay, style = MaterialTheme.typography.labelSmall, color = SecondaryGray)
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            IvaaStatusPill(ev.activityType.substringBefore(":"))
+                        }
+                        if (idx < minOf(customerActivities.size, 4) - 1) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = HairlineBorder)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    IvaaSecondaryButton(
+                        text = "View Full Notification History",
+                        leadingIcon = Icons.Outlined.History,
+                        onClick = { onQuickAction("notifications") },
+                        modifier = Modifier.fillMaxWidth().testTag("admin_view_alerts_btn")
+                    )
+                }
+            }
+        }
+
         // Quick Actions Ribbon
         item {
             IvaaSectionHeader(title = s.quickActions)
             Spacer(modifier = Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val actions = listOf(
+                    Triple("notifications", "Alerts", Icons.Outlined.NotificationsActive),
                     Triple("projects", s.navProjects, Icons.Outlined.Apartment),
                     Triple("enquiries", s.enquiries, Icons.Outlined.QuestionAnswer),
                     Triple("customers", s.navCustomers, Icons.Outlined.Groups),

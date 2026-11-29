@@ -334,6 +334,13 @@ class IvaaFinanceRepository(private val core: IvaaRepository) {
             updatedAt = now
         )
         core.putDoc("consultationBookings", id, IvaaLocalCodec.encodeBooking(b))
+        core.recordAdminCustomerActivity(
+            customerId = b.userId,
+            customerName = b.customerName,
+            phoneNumber = b.phone,
+            activityType = "Consultation: ${b.serviceType} (${b.preferredDate})",
+            relatedId = id
+        )
     }
 
     suspend fun updateConsultationBooking(
@@ -398,6 +405,30 @@ class IvaaFinanceRepository(private val core: IvaaRepository) {
         val row = dao.getDocument("notifications", notificationId) ?: return@runCatching
         val n = IvaaLocalCodec.decodeNotification(notificationId, row.payloadJson)
         core.putDoc("notifications", notificationId, IvaaLocalCodec.encodeNotification(n.copy(read = true, updatedAt = Timestamp.now())))
+    }
+
+    suspend fun markAllNotificationsRead(userId: String): Result<Unit> = runCatching {
+        val now = Timestamp.now()
+        val allRows = dao.getAllInCollection("notifications")
+        allRows.forEach { row ->
+            val n = runCatching { IvaaLocalCodec.decodeNotification(row.docId, row.payloadJson) }.getOrNull()
+            if (n != null && n.userId == userId && !n.read) {
+                core.putDoc("notifications", n.id, IvaaLocalCodec.encodeNotification(n.copy(read = true, updatedAt = now)))
+            }
+        }
+        if (userId in AdminAuthManager.allAdminUserIds) {
+            val activityRows = dao.getAllInCollection("customerActivities")
+            activityRows.forEach { row ->
+                val act = runCatching { IvaaLocalCodec.decodeCustomerActivity(row.docId, row.payloadJson) }.getOrNull()
+                if (act != null && !act.readByAdmin) {
+                    core.putDoc(
+                        "customerActivities",
+                        act.id,
+                        IvaaLocalCodec.encodeCustomerActivity(act.copy(readByAdmin = true))
+                    )
+                }
+            }
+        }
     }
 
     // ---- COMPANY SETTINGS ----

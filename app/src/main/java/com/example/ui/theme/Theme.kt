@@ -8,17 +8,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
 private val IvaaLuxuryLightColorScheme = lightColorScheme(
-    primary = ChampagneGold,
+    primary = ChampagneGoldDark,
     onPrimary = PureWhite,
     primaryContainer = ChampagneGoldSoft,
-    onPrimaryContainer = ChampagneGoldDark,
+    onPrimaryContainer = DeepCharcoal,
     secondary = DeepCharcoal,
     onSecondary = PureWhite,
     secondaryContainer = SoftAlabaster,
     onSecondaryContainer = DeepCharcoal,
-    tertiary = ChampagneGoldDark,
-    onTertiary = PureWhite,
-    background = PureWhite,
+    tertiary = ChampagneGold,
+    onTertiary = DeepCharcoal,
+    background = WarmIvory,
     onBackground = DeepCharcoal,
     surface = PureWhite,
     onSurface = DeepCharcoal,
@@ -29,7 +29,7 @@ private val IvaaLuxuryLightColorScheme = lightColorScheme(
     surfaceContainer = WarmIvory,
     surfaceContainerHigh = SoftAlabaster,
     surfaceContainerHighest = SoftAlabaster,
-    outline = HairlineBorder,
+    outline = ChampagneGold,
     outlineVariant = HairlineBorder,
     error = TerracottaError,
     onError = PureWhite,
@@ -38,18 +38,17 @@ private val IvaaLuxuryLightColorScheme = lightColorScheme(
 )
 
 val IvaaShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable
 fun IvaaTheme(
     content: @Composable () -> Unit
 ) {
-    // Strictly pure luxury white + champagne gold theme (never dark mode by default)
     MaterialTheme(
         colorScheme = IvaaLuxuryLightColorScheme,
         typography = IvaaTypography,

@@ -22,113 +22,105 @@ val JakartaSansFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
+/**
+ * IMPORTANT: Never hardcode `color` inside Material 3 Typography TextStyles.
+ * Leaving `color = Color.Unspecified` ensures Material 3 Buttons, Chips, Tabs, Badges,
+ * NavigationBars, and dark/gold surfaces properly propagate LocalContentColor so button
+ * labels and icons are always crisp and legible.
+ */
 val IvaaTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = CormorantDisplayFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 40.sp,
         lineHeight = 46.sp,
-        letterSpacing = 4.sp,
-        color = DeepCharcoal
+        letterSpacing = 3.sp
     ),
     displayMedium = TextStyle(
         fontFamily = CormorantDisplayFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 32.sp,
         lineHeight = 38.sp,
-        letterSpacing = 2.sp,
-        color = DeepCharcoal
+        letterSpacing = 1.5.sp
     ),
     headlineLarge = TextStyle(
         fontFamily = CormorantDisplayFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = 0.5.sp,
-        color = DeepCharcoal
+        letterSpacing = 0.5.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = CormorantDisplayFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        letterSpacing = 0.25.sp,
-        color = DeepCharcoal
+        letterSpacing = 0.25.sp
     ),
     headlineSmall = TextStyle(
         fontFamily = CormorantDisplayFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
-        lineHeight = 26.sp,
-        color = DeepCharcoal
+        lineHeight = 26.sp
     ),
     titleLarge = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.1.sp,
-        color = DeepCharcoal
+        letterSpacing = 0.1.sp
     ),
     titleMedium = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.15.sp,
-        color = DeepCharcoal
+        letterSpacing = 0.15.sp
     ),
     titleSmall = TextStyle(
         fontFamily = JakartaSansFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.2.sp,
-        color = DeepCharcoal
+        letterSpacing = 0.15.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
-        lineHeight = 22.sp,
-        color = DeepCharcoal
+        lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 20.sp,
-        color = SecondaryGray
+        fontSize = 13.5.sp,
+        lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = SecondaryGray
+        lineHeight = 17.sp
     ),
     labelLarge = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
+        fontSize = 13.5.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.6.sp,
-        color = DeepCharcoal
+        letterSpacing = 0.5.sp
     ),
     labelMedium = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = 11.5.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.8.sp,
-        color = SecondaryGray
+        letterSpacing = 0.6.sp
     ),
     labelSmall = TextStyle(
         fontFamily = JakartaSansFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
+        fontSize = 10.5.sp,
         lineHeight = 14.sp,
-        letterSpacing = 1.sp,
-        color = SecondaryGray
+        letterSpacing = 0.8.sp
     )
 )

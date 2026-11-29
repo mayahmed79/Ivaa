@@ -110,8 +110,9 @@ dependencies {
   implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
-  // Keep firebase-firestore for Timestamp model compatibility; Google Sign-In & Auth paused on user request:
+  // Keep firebase-firestore for Timestamp & cloud sync and firebase-messaging for real-time admin alerts:
   implementation(libs.firebase.firestore)
+  implementation(libs.firebase.messaging)
   // implementation(libs.firebase.auth)
   // implementation(libs.androidx.credentials)
   // implementation(libs.androidx.credentials.play.services)

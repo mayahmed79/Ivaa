@@ -52,6 +52,8 @@ object AdminAuthManager {
         )
     )
 
+    val allAdminUserIds: List<String> = adminAccounts.map { it.userId }
+
     suspend fun authenticate(nameInput: String, passwordInput: String): AdminAuthResult =
         withContext(Dispatchers.Default) {
             val now = System.currentTimeMillis()

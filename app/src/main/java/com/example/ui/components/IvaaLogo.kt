@@ -3,23 +3,15 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
@@ -30,39 +22,34 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.theme.ChampagneGold
-import com.example.ui.theme.CormorantDisplayFamily
-import com.example.ui.theme.DeepCharcoal
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.JakartaSansFamily
-import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SecondaryGray
+import com.example.ui.theme.*
 
 /**
- * Consistent IVAA Brand Identity System (6 Official Variations using the generated IVAA monogram).
+ * Redesigned IVAA Architectural Brand Identity System
+ * Uses the bespoke interlocking champagne-gold architectural monogram (`img_ivaa_emblem`).
  */
 
-// 1. Primary IVAA Monogram Logo
 @Composable
 fun IvaaLogoMonogram(
     size: Dp = 72.dp,
     modifier: Modifier = Modifier
 ) {
     Image(
-        painter = painterResource(id = R.drawable.img_ivaa_logo),
+        painter = painterResource(id = R.drawable.img_ivaa_emblem),
         contentDescription = "IVAA Architectural Monogram",
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(12.dp)),
-        contentScale = ContentScale.Fit
+            .clip(RoundedCornerShape(14.dp)),
+        contentScale = ContentScale.Crop
     )
 }
 
-// 2. Horizontal Logo with IVAA text
 @Composable
 fun IvaaLogoHorizontal(
     iconSize: Dp = 36.dp,
     showSubtitle: Boolean = false,
+    textColor: Color = DeepCharcoal,
+    subtitleColor: Color = ChampagneGoldDark,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -70,142 +57,167 @@ fun IvaaLogoHorizontal(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
-        IvaaLogoMonogram(size = iconSize)
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = WarmIvory,
+            border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.55f)),
+            modifier = Modifier.size(iconSize)
+        ) {
+            IvaaLogoMonogram(size = iconSize)
+        }
         Spacer(modifier = Modifier.width(10.dp))
         Column {
             Text(
                 text = "IVAA",
                 fontFamily = CormorantDisplayFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                fontSize = 21.sp,
                 letterSpacing = 4.sp,
-                color = DeepCharcoal
+                color = textColor
             )
             if (showSubtitle) {
                 Text(
                     text = "ARCHITECTS & INTERIORS",
                     fontFamily = JakartaSansFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 9.sp,
+                    fontSize = 8.5.sp,
                     letterSpacing = 2.sp,
-                    color = ChampagneGold
+                    color = subtitleColor
                 )
             }
         }
     }
 }
 
-// 3. Full Vertical Logo with Architects & Interiors subtitle + Tagline
 @Composable
 fun IvaaLogoFull(
-    monogramSize: Dp = 128.dp,
+    monogramSize: Dp = 118.dp,
     showTagline: Boolean = true,
+    darkSurface: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val primaryText = if (darkSurface) PureWhite else DeepCharcoal
+    val accentText = if (darkSurface) ChampagneGold else ChampagneGoldDark
+    val subtleText = if (darkSurface) PureWhite.copy(alpha = 0.78f) else SecondaryGray
+    val ruleColor = if (darkSurface) ChampagneGold.copy(alpha = 0.55f) else ChampagneGold.copy(alpha = 0.45f)
+
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        IvaaLogoMonogram(size = monogramSize)
-        Spacer(modifier = Modifier.height(14.dp))
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = WarmIvory,
+            border = BorderStroke(1.5.dp, ChampagneGold.copy(alpha = 0.7f)),
+            shadowElevation = if (darkSurface) 8.dp else 3.dp,
+            modifier = Modifier.size(monogramSize)
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
+                IvaaLogoMonogram(size = monogramSize - 12.dp)
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "IVAA",
             fontFamily = CormorantDisplayFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 36.sp,
-            letterSpacing = 8.sp,
-            color = DeepCharcoal,
+            fontWeight = FontWeight.Bold,
+            fontSize = 38.sp,
+            letterSpacing = 9.sp,
+            color = primaryText,
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = "ARCHITECTS & INTERIORS",
             fontFamily = JakartaSansFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 10.5.sp,
             letterSpacing = 3.2.sp,
-            color = ChampagneGold,
+            color = accentText,
             textAlign = TextAlign.Center
         )
         if (showTagline) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .width(44.dp)
-                    .height(1.dp)
-                    .background(HairlineBorder)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "DESIGN. BUILD. MANAGE.",
-                fontFamily = JakartaSansFamily,
-                fontWeight = FontWeight.Normal,
-                fontSize = 10.sp,
-                letterSpacing = 2.6.sp,
-                color = SecondaryGray,
-                textAlign = TextAlign.Center
-            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(modifier = Modifier.width(24.dp).height(1.dp).background(ruleColor))
+                Text(
+                    text = "DESIGN  •  BUILD  •  MANAGE",
+                    fontFamily = JakartaSansFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 2.2.sp,
+                    color = subtleText,
+                    textAlign = TextAlign.Center
+                )
+                Box(modifier = Modifier.width(24.dp).height(1.dp).background(ruleColor))
+            }
         }
     }
 }
 
-// 4. Square Android Application Icon Preview Badge
 @Composable
 fun IvaaLogoSquareBadge(
-    size: Dp = 64.dp,
+    size: Dp = 60.dp,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier.size(size),
         shape = RoundedCornerShape(16.dp),
-        color = PureWhite,
-        border = BorderStroke(1.dp, HairlineBorder),
+        color = WarmIvory,
+        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.6f)),
         shadowElevation = 2.dp
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(8.dp)
+            modifier = Modifier.padding(6.dp)
         ) {
-            IvaaLogoMonogram(size = size - 16.dp)
+            IvaaLogoMonogram(size = size - 12.dp)
         }
     }
 }
 
-// 5. Monochrome Logo Variation (for official documents & minimalist headers)
 @Composable
 fun IvaaLogoMonochrome(
     size: Dp = 56.dp,
     modifier: Modifier = Modifier
 ) {
     val grayscale = ColorMatrix().apply { setToSaturation(0f) }
-    Image(
-        painter = painterResource(id = R.drawable.img_ivaa_logo),
-        contentDescription = "IVAA Monochrome Emblem",
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(10.dp)),
-        contentScale = ContentScale.Fit,
-        colorFilter = ColorFilter.colorMatrix(grayscale)
-    )
+    Surface(
+        modifier = modifier.size(size),
+        shape = RoundedCornerShape(14.dp),
+        color = WarmIvory,
+        border = BorderStroke(1.dp, HairlineBorder)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
+            Image(
+                painter = painterResource(id = R.drawable.img_ivaa_emblem),
+                contentDescription = "IVAA Monochrome Emblem",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Crop,
+                colorFilter = ColorFilter.colorMatrix(grayscale)
+            )
+        }
+    }
 }
 
-// 6. White-Background Gold Framed Emblem
 @Composable
 fun IvaaLogoWhiteGold(
-    size: Dp = 84.dp,
+    size: Dp = 76.dp,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier.size(size),
         shape = RoundedCornerShape(18.dp),
         color = PureWhite,
-        border = BorderStroke(1.2.dp, ChampagneGold)
+        border = BorderStroke(1.4.dp, ChampagneGold)
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(10.dp)
+            modifier = Modifier.padding(8.dp)
         ) {
-            IvaaLogoMonogram(size = size - 20.dp)
+            IvaaLogoMonogram(size = size - 16.dp)
         }
     }
 }

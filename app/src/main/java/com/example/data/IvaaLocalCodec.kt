@@ -729,4 +729,30 @@ internal object IvaaLocalCodec {
             updatedAt = msToTs(o.optLong("updatedAt"))
         )
     }
+
+    fun encodeCustomerActivity(a: CustomerActivityEvent): String = JSONObject().apply {
+        put("customerId", a.customerId)
+        put("customerName", a.customerName)
+        put("phoneNumber", a.phoneNumber)
+        put("activityType", a.activityType)
+        put("timestampDisplay", a.timestampDisplay)
+        put("readByAdmin", a.readByAdmin)
+        put("dedupKey", a.dedupKey)
+        put("createdAt", tsToMs(a.createdAt))
+    }.toString()
+
+    fun decodeCustomerActivity(id: String, json: String): CustomerActivityEvent {
+        val o = JSONObject(json)
+        return CustomerActivityEvent(
+            id = id,
+            customerId = o.optString("customerId"),
+            customerName = o.optString("customerName"),
+            phoneNumber = o.optString("phoneNumber"),
+            activityType = o.optString("activityType", "Customer Login"),
+            timestampDisplay = o.optString("timestampDisplay"),
+            readByAdmin = o.optBoolean("readByAdmin", false),
+            dedupKey = o.optString("dedupKey"),
+            createdAt = msToTs(o.optLong("createdAt"))
+        )
+    }
 }

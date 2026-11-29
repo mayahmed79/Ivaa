@@ -54,16 +54,262 @@ fun IvaaCard(
     val cardModifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
     Surface(
         modifier = cardModifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = containerColor,
         border = BorderStroke(1.dp, HairlineBorder),
-        shadowElevation = 1.dp
+        shadowElevation = 2.dp
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
             content = content
         )
     }
+}
+
+/**
+ * High-contrast primary button (Deep Charcoal background + Pure White label/icon, clear disabled state).
+ */
+@Composable
+fun IvaaPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    leadingIcon: ImageVector? = null
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled && !loading,
+        modifier = modifier.heightIn(min = 50.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = DeepCharcoal,
+            contentColor = PureWhite,
+            disabledContainerColor = DisabledSurface,
+            disabledContentColor = DisabledText
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp, pressedElevation = 0.dp)
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = ChampagneGold,
+                strokeWidth = 2.dp
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        } else if (leadingIcon != null) {
+            Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * High-contrast signature Champagne Gold button (ChampagneGoldDark fill + Pure White label/icon).
+ */
+@Composable
+fun IvaaGoldButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    leadingIcon: ImageVector? = null
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled && !loading,
+        modifier = modifier.heightIn(min = 50.dp),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = ChampagneGoldDark,
+            contentColor = PureWhite,
+            disabledContainerColor = DisabledSurface,
+            disabledContentColor = DisabledText
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 0.dp)
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = PureWhite,
+                strokeWidth = 2.dp
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        } else if (leadingIcon != null) {
+            Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * High-contrast luxury outlined button (Pure White fill, Champagne Gold border, Deep Charcoal / Gold Dark text).
+ */
+@Composable
+fun IvaaSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.2.dp, if (enabled) ChampagneGold else HairlineBorder),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = PureWhite,
+            contentColor = ChampagneGoldDark,
+            disabledContainerColor = WarmIvory,
+            disabledContentColor = DisabledText
+        )
+    ) {
+        if (leadingIcon != null) {
+            Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * High-contrast destructive outline button for logout / reject actions.
+ */
+@Composable
+fun IvaaDestructiveButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.2.dp, TerracottaError.copy(alpha = 0.55f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = TerracottaErrorBg,
+            contentColor = TerracottaError
+        )
+    ) {
+        if (leadingIcon != null) {
+            Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(text = text, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+fun ivaaTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = ChampagneGoldDark,
+    unfocusedBorderColor = HairlineBorder,
+    focusedLabelColor = ChampagneGoldDark,
+    unfocusedLabelColor = SecondaryGray,
+    focusedTextColor = DeepCharcoal,
+    unfocusedTextColor = DeepCharcoal,
+    cursorColor = ChampagneGoldDark,
+    focusedContainerColor = PureWhite,
+    unfocusedContainerColor = PureWhite,
+    focusedLeadingIconColor = ChampagneGoldDark,
+    unfocusedLeadingIconColor = SecondaryGray,
+    focusedTrailingIconColor = ChampagneGoldDark,
+    unfocusedTrailingIconColor = SecondaryGray
+)
+
+@Composable
+fun ivaaFilterChipColors() = FilterChipDefaults.filterChipColors(
+    containerColor = PureWhite,
+    labelColor = DeepCharcoal,
+    iconColor = ChampagneGoldDark,
+    selectedContainerColor = ChampagneGoldSoft,
+    selectedLabelColor = DeepCharcoal,
+    selectedLeadingIconColor = ChampagneGoldDark,
+    disabledContainerColor = SoftAlabaster,
+    disabledLabelColor = DisabledText
+)
+
+/**
+ * Premium Logout Confirmation Dialog shared across Customer and Admin flows.
+ */
+@Composable
+fun IvaaLogoutConfirmationDialog(
+    onDismiss: () -> Unit,
+    onConfirmLogout: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PureWhite,
+        shape = RoundedCornerShape(22.dp),
+        title = {
+            Column {
+                Text(
+                    text = "Are you sure you want to log out?",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = DeepCharcoal
+                )
+            }
+        },
+        text = {
+            Text(
+                text = "Your account will remain safe. You can sign in again anytime.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SecondaryGray
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmLogout,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = TerracottaError,
+                    contentColor = PureWhite
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_logout_yes_btn")
+            ) {
+                Text("Yes, Log Out")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, HairlineBorder),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = PureWhite,
+                    contentColor = DeepCharcoal
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_logout_cancel_btn")
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable

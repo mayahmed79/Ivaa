@@ -218,6 +218,10 @@ class IvaaViewModel(
         if (role != null) financeRepo.observeOwnNotifications(currentUserId) else flowOf(emptyList())
     }.toRoleSafeState()
 
+    val customerActivities: StateFlow<List<CustomerActivityEvent>> = activeRoleFlow.flatMapLatest { role ->
+        if (role == UserRole.ADMIN) repo.observeCustomerActivities() else flowOf(emptyList())
+    }.toRoleSafeState()
+
     fun clearBanner() { _bannerMessage.value = null }
     fun clearError() { _errorMessage.value = null }
 

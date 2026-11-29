@@ -128,7 +128,7 @@ object IvaaPdfGenerator {
         canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 5f, goldPaint)
 
         // Draw official IVAA Logo
-        val logoBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.img_ivaa_logo)
+        val logoBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.img_ivaa_emblem)
         if (logoBitmap != null) {
             val dest = Rect(40, 26, 98, 84)
             canvas.drawBitmap(logoBitmap, null, dest, Paint(Paint.FILTER_BITMAP_FLAG))

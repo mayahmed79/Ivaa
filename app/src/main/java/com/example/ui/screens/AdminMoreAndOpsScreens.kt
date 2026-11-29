@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,7 +29,7 @@ import com.example.ui.theme.*
 import com.example.viewmodel.IvaaViewModel
 
 enum class AdminMoreSection {
-    HUB, ENQUIRIES, VENDORS, CONSULTATIONS, SETTINGS
+    HUB, NOTIFICATIONS, ENQUIRIES, VENDORS, CONSULTATIONS, SETTINGS
 }
 
 @Composable
@@ -36,7 +37,9 @@ fun AdminMoreRootScreen(
     vm: IvaaViewModel,
     initialSection: AdminMoreSection,
     currentLanguage: AppLanguage,
+    fcmToken: String = "",
     onLanguageSelected: (AppLanguage) -> Unit,
+    onRevisitOnboarding: () -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val s = LocalIvaaStrings.current
@@ -45,6 +48,8 @@ fun AdminMoreRootScreen(
     val enquiries by vm.enquiries.collectAsState()
     val vendors by vm.vendors.collectAsState()
     val consultations by vm.consultations.collectAsState()
+    val notifications by vm.notifications.collectAsState()
+    val customerActivities by vm.customerActivities.collectAsState()
     val settings by vm.companySettings.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
 
@@ -56,6 +61,7 @@ fun AdminMoreRootScreen(
         AdminMoreSection.HUB -> {
             val pendingConsults = consultations.count { it.status == "Pending" }
             val newEnq = enquiries.count { it.status == "New" }
+            val unreadAlerts = notifications.count { !it.read }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize().background(WarmIvory),
@@ -64,19 +70,50 @@ fun AdminMoreRootScreen(
             ) {
                 item { IvaaSectionHeader(title = s.navMore) }
                 val menu = listOf(
+                    Quad(
+                        AdminMoreSection.NOTIFICATIONS,
+                        "Customer Alerts & History",
+                        if (unreadAlerts > 0) "$unreadAlerts unread alert(s) • ${customerActivities.size} events" else "${notifications.size} alerts • ${customerActivities.size} customer events",
+                        Icons.Outlined.NotificationsActive
+                    ),
                     Quad(AdminMoreSection.ENQUIRIES, s.enquiries, "$newEnq new enquiries", Icons.Outlined.QuestionAnswer),
                     Quad(AdminMoreSection.VENDORS, s.vendors, "${vendors.size} suppliers registered", Icons.Outlined.Storefront),
                     Quad(AdminMoreSection.CONSULTATIONS, s.consultations, "$pendingConsults awaiting confirmation", Icons.Outlined.EventAvailable),
                     Quad(AdminMoreSection.SETTINGS, s.settings, "Brand, GST, prefixes, language", Icons.Outlined.Settings)
                 )
                 items(menu) { (target, title, subtitle, icon) ->
-                    IvaaCard(onClick = { section = target }, modifier = Modifier.testTag("more_${target.name.lowercase()}")) {
+                    IvaaCard(
+                        onClick = { section = target },
+                        containerColor = if (target == AdminMoreSection.NOTIFICATIONS && unreadAlerts > 0) ChampagneGoldSoft else PureWhite,
+                        modifier = Modifier.testTag("more_${target.name.lowercase()}")
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(icon, contentDescription = title, tint = ChampagneGoldDark, modifier = Modifier.size(24.dp))
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(title, style = MaterialTheme.typography.titleMedium)
-                                Text(subtitle, style = MaterialTheme.typography.bodySmall)
+                                Text(title, style = MaterialTheme.typography.titleMedium, color = DeepCharcoal)
+                                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = SecondaryGray)
+                            }
+                            if (target == AdminMoreSection.NOTIFICATIONS && unreadAlerts > 0) {
+                                IvaaStatusPill("$unreadAlerts New")
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SecondaryGray)
+                        }
+                    }
+                }
+                item {
+                    IvaaCard(
+                        onClick = onRevisitOnboarding,
+                        containerColor = PureWhite,
+                        modifier = Modifier.testTag("admin_revisit_onboarding_btn")
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.AutoStories, contentDescription = "Revisit Intro", tint = ChampagneGoldDark, modifier = Modifier.size(24.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Revisit Introduction Slides", style = MaterialTheme.typography.titleMedium, color = DeepCharcoal)
+                                Text("Preview the 5-slide luxury brand showcase", style = MaterialTheme.typography.bodySmall, color = SecondaryGray)
                             }
                             Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SecondaryGray)
                         }
@@ -84,15 +121,28 @@ fun AdminMoreRootScreen(
                 }
                 item {
                     Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedButton(
+                    IvaaDestructiveButton(
+                        text = "Log Out",
+                        leadingIcon = Icons.AutoMirrored.Outlined.Logout,
                         onClick = onSignOut,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_sign_out_btn"),
-                        border = BorderStroke(1.dp, TerracottaError.copy(alpha = 0.4f))
-                    ) {
-                        Text("Switch Portal", color = TerracottaError)
-                    }
+                        modifier = Modifier.fillMaxWidth().testTag("admin_sign_out_btn")
+                    )
                 }
             }
+        }
+        AdminMoreSection.NOTIFICATIONS -> {
+            AdminNotificationsHistoryScreen(
+                notifications = notifications,
+                activities = customerActivities,
+                fcmToken = fcmToken,
+                onMarkNotificationRead = { id ->
+                    vm.runAction("Alert marked read") { vm.financeRepo.markNotificationRead(id) }
+                },
+                onMarkAllRead = {
+                    vm.runAction("All alerts marked read") { vm.financeRepo.markAllNotificationsRead(vm.currentUserId) }
+                },
+                onBack = { section = AdminMoreSection.HUB }
+            )
         }
         AdminMoreSection.ENQUIRIES -> {
             AdminEnquiriesScreen(
@@ -108,7 +158,7 @@ fun AdminMoreRootScreen(
                             customerUserId = enq.userId,
                             customerName = enq.customerName,
                             location = enq.projectLocation,
-                            category = if (enq.serviceRequired in IvaaCatalog.projectCategories) enq.serviceRequired else "Architecture",
+                            category = if (enq.serviceRequired in IvaaCatalog.projectCategories) enq.serviceRequired else "Architecture & Planning",
                             status = "Planning",
                             budget = enq.approxBudget,
                             startDate = todayDateKey(),

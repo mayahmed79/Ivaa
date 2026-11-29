@@ -153,6 +153,127 @@ class IvaaRepository(
         putDoc("users", uid, IvaaLocalCodec.encodeUserProfile(updated))
     }
 
+    suspend fun updateCustomerProfile(
+        displayName: String,
+        phone: String,
+        email: String,
+        city: String
+    ): Result<Unit> = runCatching {
+        val uid = requireUserId()
+        val now = Timestamp.now()
+        val cleanName = displayName.trim().take(120)
+        val cleanPhone = phone.trim().take(30)
+        val cleanEmail = email.trim().take(200)
+        val cleanCity = city.trim().take(100)
+
+        dao.getDocument("users", uid)?.let { row ->
+            val current = IvaaLocalCodec.decodeUserProfile(uid, row.payloadJson)
+            putDoc(
+                "users",
+                uid,
+                IvaaLocalCodec.encodeUserProfile(
+                    current.copy(
+                        displayName = cleanName.ifBlank { current.displayName },
+                        phone = cleanPhone.ifBlank { current.phone },
+                        email = cleanEmail.ifBlank { current.email },
+                        updatedAt = now
+                    )
+                )
+            )
+        }
+        dao.getDocument("customers", uid)?.let { row ->
+            val current = IvaaLocalCodec.decodeCustomer(uid, row.payloadJson)
+            putDoc(
+                "customers",
+                uid,
+                IvaaLocalCodec.encodeCustomer(
+                    current.copy(
+                        name = cleanName.ifBlank { current.name },
+                        phone = cleanPhone.ifBlank { current.phone },
+                        email = cleanEmail.ifBlank { current.email },
+                        city = cleanCity,
+                        updatedAt = now
+                    )
+                )
+            )
+        }
+    }
+
+    // ---- CUSTOMER ACTIVITY LOG (ADMIN ONLY) ----
+    fun observeCustomerActivities(): Flow<List<CustomerActivityEvent>> =
+        observeList("customerActivities", IvaaLocalCodec::decodeCustomerActivity)
+
+    suspend fun recordAdminCustomerActivity(
+        customerId: String,
+        customerName: String,
+        phoneNumber: String,
+        activityType: String,
+        relatedId: String = ""
+    ) {
+        val now = Timestamp.now()
+        val timeStr = formatDateTimeNow()
+        val eventId = newId()
+        val event = CustomerActivityEvent(
+            id = eventId,
+            customerId = customerId,
+            customerName = customerName.trim().take(120),
+            phoneNumber = phoneNumber.trim().take(30),
+            activityType = activityType,
+            timestampDisplay = timeStr,
+            readByAdmin = false,
+            dedupKey = "${customerId}_${activityType}_${relatedId}",
+            createdAt = now
+        )
+        putDoc("customerActivities", eventId, IvaaLocalCodec.encodeCustomerActivity(event))
+        val alertBody = buildString {
+            appendLine("Customer Name: ${event.customerName}")
+            appendLine("Phone Number: ${event.phoneNumber}")
+            appendLine("Activity: $activityType")
+            append("Time: $timeStr")
+        }
+        notifyAllAdmins(
+            title = "New Customer Activity",
+            message = alertBody,
+            category = activityType,
+            relatedId = relatedId.ifBlank { eventId }
+        )
+    }
+
+    suspend fun notifyAllAdmins(
+        title: String,
+        message: String,
+        category: String,
+        relatedId: String = ""
+    ) {
+        AdminAuthManager.allAdminUserIds.forEach { adminUid ->
+            sendNotification(
+                userId = adminUid,
+                title = title,
+                message = message,
+                category = category,
+                relatedId = relatedId
+            )
+        }
+    }
+
+    suspend fun markAllNotificationsRead(userId: String): Result<Unit> = runCatching {
+        val now = Timestamp.now()
+        dao.getAllInCollection("notifications").forEach { row ->
+            val n = runCatching { IvaaLocalCodec.decodeNotification(row.docId, row.payloadJson) }.getOrNull()
+            if (n != null && n.userId == userId && !n.read) {
+                putDoc("notifications", n.id, IvaaLocalCodec.encodeNotification(n.copy(read = true, updatedAt = now)))
+            }
+        }
+        if (userId in AdminAuthManager.allAdminUserIds) {
+            dao.getAllInCollection("customerActivities").forEach { row ->
+                val a = runCatching { IvaaLocalCodec.decodeCustomerActivity(row.docId, row.payloadJson) }.getOrNull()
+                if (a != null && !a.readByAdmin) {
+                    putDoc("customerActivities", a.id, IvaaLocalCodec.encodeCustomerActivity(a.copy(readByAdmin = true)))
+                }
+            }
+        }
+    }
+
     // ---- CUSTOMERS ----
     fun observeAllCustomers(): Flow<List<Customer>> =
         observeList("customers", IvaaLocalCodec::decodeCustomer)
@@ -304,6 +425,13 @@ class IvaaRepository(
             updatedAt = now
         )
         putDoc("enquiries", id, IvaaLocalCodec.encodeEnquiry(enq))
+        recordAdminCustomerActivity(
+            customerId = enq.userId,
+            customerName = enq.customerName,
+            phoneNumber = enq.phone,
+            activityType = "Enquiry: ${enq.serviceRequired}",
+            relatedId = id
+        )
     }
 
     suspend fun updateEnquiryStatus(enquiryId: String, status: String, followUpNotes: String): Result<Unit> = runCatching {

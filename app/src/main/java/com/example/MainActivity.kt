@@ -1,13 +1,20 @@
 package com.example
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -26,8 +33,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.*
 import com.example.localization.*
-import com.example.ui.components.IvaaErrorBanner
-import com.example.ui.components.IvaaLogoHorizontal
+import com.example.ui.components.*
 import com.example.ui.screens.*
 import com.example.ui.theme.*
 import com.example.viewmodel.IvaaViewModel
@@ -37,8 +43,9 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        IvaaNotificationHelper.ensureChannels(this)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(PureWhite.toArgb(), PureWhite.toArgb()),
+            statusBarStyle = SystemBarStyle.light(WarmIvory.toArgb(), WarmIvory.toArgb()),
             navigationBarStyle = SystemBarStyle.light(PureWhite.toArgb(), PureWhite.toArgb())
         )
         setContent {
@@ -49,37 +56,113 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class PreLoginDestination {
+    LOGIN, SETTINGS, ADMIN_LOGIN
+}
+
 @Composable
 private fun IvaaRootApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val langPrefs = remember(context) { LanguagePreferences(context.applicationContext) }
     val sessionManager = remember(context) { LocalSessionManager(context.applicationContext) }
+
     val currentLanguage by langPrefs.languageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
     val activeSession by sessionManager.sessionFlow.collectAsStateWithLifecycle(initialValue = null)
+    val onboardingCompleted by sessionManager.onboardingCompletedFlow.collectAsStateWithLifecycle(initialValue = null)
+    val fcmToken by sessionManager.fcmTokenFlow.collectAsStateWithLifecycle(initialValue = "")
+    val deliveredNotifIds by sessionManager.deliveredNotifIdsFlow.collectAsStateWithLifecycle(initialValue = emptySet())
     val strings = remember(currentLanguage) { stringsFor(currentLanguage) }
 
     var showSplash by remember { mutableStateOf(true) }
+    var revisitOnboarding by remember { mutableStateOf(false) }
+    var preLoginDestination by remember { mutableStateOf(PreLoginDestination.LOGIN) }
 
     CompositionLocalProvider(LocalIvaaStrings provides strings) {
-        if (showSplash) {
-            IvaaSplashScreen(onFinished = { showSplash = false })
-        } else {
-            val session = activeSession
-            if (session == null) {
-                IvaaWelcomePortalScreen(
-                    currentLanguage = currentLanguage,
-                    onLanguageSelected = { lang -> scope.launch { langPrefs.setLanguage(lang) } },
-                    onEnterSession = { chosen -> scope.launch { sessionManager.setSession(chosen) } }
+        when {
+            showSplash -> {
+                IvaaSplashScreen(onFinished = { showSplash = false })
+            }
+            onboardingCompleted == null -> {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(WarmIvory),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = ChampagneGold)
+                }
+            }
+            onboardingCompleted == false || revisitOnboarding -> {
+                IvaaOnboardingSlidesScreen(
+                    onFinished = {
+                        revisitOnboarding = false
+                        scope.launch { sessionManager.setOnboardingCompleted(true) }
+                    }
                 )
-            } else {
-                key("${session.userId}_${session.role.name}") {
-                    WorkspaceIvaaShell(
-                        session = session,
-                        currentLanguage = currentLanguage,
-                        onLanguageSelected = { lang -> scope.launch { langPrefs.setLanguage(lang) } },
-                        onSwitchRole = { scope.launch { sessionManager.clearSession() } }
-                    )
+            }
+            else -> {
+                val session = activeSession
+                if (session == null) {
+                    when (preLoginDestination) {
+                        PreLoginDestination.LOGIN -> {
+                            CustomerLoginScreen(
+                                currentLanguage = currentLanguage,
+                                onLanguageSelected = { lang -> scope.launch { langPrefs.setLanguage(lang) } },
+                                onOpenSettings = { preLoginDestination = PreLoginDestination.SETTINGS },
+                                onCustomerAuthenticated = { outcome ->
+                                    preLoginDestination = PreLoginDestination.LOGIN
+                                    scope.launch { sessionManager.setSession(outcome.session) }
+                                }
+                            )
+                        }
+                        PreLoginDestination.SETTINGS -> {
+                            IvaaSettingsScreen(
+                                profile = null,
+                                customerRecord = null,
+                                settings = CompanySettings(),
+                                currentLanguage = currentLanguage,
+                                onLanguageSelected = { lang -> scope.launch { langPrefs.setLanguage(lang) } },
+                                onToggleNotifications = null,
+                                onUpdateProfile = null,
+                                onRevisitOnboarding = { revisitOnboarding = true },
+                                onOpenAdminPortal = { preLoginDestination = PreLoginDestination.ADMIN_LOGIN },
+                                onRequestLogout = null,
+                                onBack = { preLoginDestination = PreLoginDestination.LOGIN }
+                            )
+                        }
+                        PreLoginDestination.ADMIN_LOGIN -> {
+                            AdminLoginScreen(
+                                onBack = { preLoginDestination = PreLoginDestination.SETTINGS },
+                                onAdminAuthenticated = { adminSession ->
+                                    preLoginDestination = PreLoginDestination.LOGIN
+                                    scope.launch { sessionManager.setSession(adminSession) }
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    key("${session.userId}_${session.role.name}") {
+                        WorkspaceIvaaShell(
+                            session = session,
+                            sessionManager = sessionManager,
+                            currentLanguage = currentLanguage,
+                            fcmToken = fcmToken,
+                            deliveredNotifIds = deliveredNotifIds,
+                            onLanguageSelected = { lang -> scope.launch { langPrefs.setLanguage(lang) } },
+                            onRevisitOnboarding = { revisitOnboarding = true },
+                            onSwitchToAdminSession = { adminSession ->
+                                scope.launch { sessionManager.setSession(adminSession) }
+                            },
+                            onSignedOut = {
+                                preLoginDestination = PreLoginDestination.LOGIN
+                                scope.launch {
+                                    if (session.role == UserRole.ADMIN) {
+                                        IvaaNotificationHelper.unsubscribeAdminFcmTopic()
+                                    }
+                                    sessionManager.clearSession()
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -89,9 +172,14 @@ private fun IvaaRootApp() {
 @Composable
 private fun WorkspaceIvaaShell(
     session: LocalSession,
+    sessionManager: LocalSessionManager,
     currentLanguage: AppLanguage,
+    fcmToken: String,
+    deliveredNotifIds: Set<String>,
     onLanguageSelected: (AppLanguage) -> Unit,
-    onSwitchRole: () -> Unit
+    onRevisitOnboarding: () -> Unit,
+    onSwitchToAdminSession: (LocalSession) -> Unit,
+    onSignedOut: () -> Unit
 ) {
     val vm: IvaaViewModel = viewModel(
         key = "${session.userId}_${session.role.name}",
@@ -106,71 +194,58 @@ private fun WorkspaceIvaaShell(
     )
 
     val stage by vm.sessionStage.collectAsStateWithLifecycle()
-    val isBusy by vm.isBusy.collectAsStateWithLifecycle()
     val errorMsg by vm.errorMessage.collectAsStateWithLifecycle()
     val bannerMsg by vm.bannerMessage.collectAsStateWithLifecycle()
 
     when (val currentStage = stage) {
-        SessionStage.Loading -> {
+        SessionStage.Loading, SessionStage.NeedsOnboarding -> {
             Box(
-                modifier = Modifier.fillMaxSize().background(PureWhite),
+                modifier = Modifier.fillMaxSize().background(WarmIvory),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(color = ChampagneGold)
             }
         }
-        SessionStage.NeedsOnboarding -> {
-            IvaaOnboardingScreen(
-                defaultName = vm.repo.currentDisplayName(),
-                email = vm.repo.currentEmail(),
-                isBusy = isBusy,
-                errorMessage = errorMsg,
-                onClearError = vm::clearError,
-                onRegisterCustomer = { name, phone, city ->
-                    vm.runAction("Welcome to IVAA") { vm.repo.registerCustomer(name, phone, city) }
-                },
-                onSubmitStaffRequest = { name, phone, desig, exp, notes ->
-                    vm.runAction("Staff request submitted") {
-                        vm.repo.submitStaffRegistration(name, phone, desig, exp, notes)
-                    }
-                },
-                onSignOut = onSwitchRole
-            )
-        }
         is SessionStage.PendingApproval -> {
-            IvaaPendingApprovalScreen(profile = currentStage.profile, isRejected = false, onSignOut = onSwitchRole)
+            IvaaPendingApprovalScreen(profile = currentStage.profile, isRejected = false, onSignOut = onSignedOut)
         }
         is SessionStage.Rejected -> {
-            IvaaPendingApprovalScreen(profile = currentStage.profile, isRejected = true, onSignOut = onSwitchRole)
+            IvaaPendingApprovalScreen(profile = currentStage.profile, isRejected = true, onSignOut = onSignedOut)
         }
         is SessionStage.Error -> {
             Box(
-                modifier = Modifier.fillMaxSize().background(PureWhite).padding(24.dp),
+                modifier = Modifier.fillMaxSize().background(WarmIvory).padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     IvaaErrorBanner(currentStage.message, onDismiss = {})
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = onSwitchRole,
-                        colors = ButtonDefaults.buttonColors(containerColor = DeepCharcoal, contentColor = PureWhite)
-                    ) { Text("Back to Welcome") }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    IvaaPrimaryButton(
+                        text = "Back to Login",
+                        onClick = onSignedOut,
+                        modifier = Modifier.widthIn(min = 200.dp)
+                    )
                 }
             }
         }
         is SessionStage.Active -> {
             RoleAdaptiveScaffold(
                 vm = vm,
+                sessionManager = sessionManager,
                 profile = currentStage.profile,
                 role = currentStage.role,
                 currentLanguage = currentLanguage,
+                fcmToken = fcmToken,
+                deliveredNotifIds = deliveredNotifIds,
                 bannerMsg = bannerMsg,
                 errorMsg = errorMsg,
                 onLanguageSelected = { lang ->
                     onLanguageSelected(lang)
                     vm.runAction("Language updated") { vm.repo.updateUserPreferences(language = lang.code) }
                 },
-                onSignOut = onSwitchRole
+                onRevisitOnboarding = onRevisitOnboarding,
+                onSwitchToAdminSession = onSwitchToAdminSession,
+                onConfirmLogout = onSignedOut
             )
         }
     }
@@ -186,14 +261,21 @@ private data class NavTabSpec(
 @Composable
 private fun RoleAdaptiveScaffold(
     vm: IvaaViewModel,
+    sessionManager: LocalSessionManager,
     profile: UserProfile,
     role: UserRole,
     currentLanguage: AppLanguage,
+    fcmToken: String,
+    deliveredNotifIds: Set<String>,
     bannerMsg: String?,
     errorMsg: String?,
     onLanguageSelected: (AppLanguage) -> Unit,
-    onSignOut: () -> Unit
+    onRevisitOnboarding: () -> Unit,
+    onSwitchToAdminSession: (LocalSession) -> Unit,
+    onConfirmLogout: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val s = LocalIvaaStrings.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -207,6 +289,9 @@ private fun RoleAdaptiveScaffold(
     var selectedTab by remember(role) { mutableIntStateOf(0) }
     var adminMoreSection by remember { mutableStateOf(AdminMoreSection.HUB) }
     var customerServiceMode by remember { mutableIntStateOf(0) }
+    var selectedServiceName by remember { mutableStateOf<String?>(null) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
+    var showAdminPortalOverlay by remember { mutableStateOf(false) }
 
     val customers by vm.customers.collectAsStateWithLifecycle()
     val enquiries by vm.enquiries.collectAsStateWithLifecycle()
@@ -221,6 +306,7 @@ private fun RoleAdaptiveScaffold(
     val consultations by vm.consultations.collectAsStateWithLifecycle()
     val confirmedSlots by vm.confirmedSlots.collectAsStateWithLifecycle()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
+    val customerActivities by vm.customerActivities.collectAsStateWithLifecycle()
     val settings by vm.companySettings.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
 
@@ -228,24 +314,71 @@ private fun RoleAdaptiveScaffold(
     val pendingConsults = consultations.count { it.status == "Pending" }
     val effectiveRole = if (role == UserRole.ADMIN) UserRole.ADMIN else UserRole.CUSTOMER
 
+    // Request POST_NOTIFICATIONS runtime permission on Android 13+ for Admin alerts
+    val adminNotifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Permission result handled gracefully by IvaaNotificationHelper */ }
+
+    // Subscribe authorized Admin devices to FCM topic & surface real-time local heads-up notifications without duplicates
+    LaunchedEffect(effectiveRole, profile.userId) {
+        if (effectiveRole == UserRole.ADMIN) {
+            IvaaNotificationHelper.subscribeAdminFcmTopic { token ->
+                scope.launch { sessionManager.saveFcmToken(token) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !IvaaNotificationHelper.hasNotificationPermission(context)
+            ) {
+                adminNotifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(effectiveRole, notifications, deliveredNotifIds) {
+        if (effectiveRole == UserRole.ADMIN) {
+            val undelivered = notifications.filter { !it.read && it.id !in deliveredNotifIds }
+            undelivered.take(3).forEach { notif ->
+                IvaaNotificationHelper.showNotification(
+                    context = context,
+                    notificationKey = notif.id,
+                    title = notif.title,
+                    body = notif.message,
+                    isAdminChannel = true
+                )
+                sessionManager.markNotificationDelivered(notif.id)
+            }
+        }
+    }
+
+    // If customer scrolls to Admin Portal inside Settings, present the dedicated secure Admin Login screen
+    if (showAdminPortalOverlay && effectiveRole != UserRole.ADMIN) {
+        AdminLoginScreen(
+            onBack = { showAdminPortalOverlay = false },
+            onAdminAuthenticated = { adminSession ->
+                showAdminPortalOverlay = false
+                onSwitchToAdminSession(adminSession)
+            }
+        )
+        return
+    }
+
     val tabs = when (effectiveRole) {
         UserRole.ADMIN -> listOf(
             NavTabSpec(s.navDashboard, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
             NavTabSpec(s.navProjects, Icons.Filled.Apartment, Icons.Outlined.Apartment),
             NavTabSpec(s.navCustomers, Icons.Filled.Groups, Icons.Outlined.Groups),
             NavTabSpec(s.navFinance, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
-            NavTabSpec(s.navMore, Icons.Filled.GridView, Icons.Outlined.GridView, pendingConsults)
+            NavTabSpec(s.navMore, Icons.Filled.GridView, Icons.Outlined.GridView, unreadNotifs + pendingConsults)
         )
         else -> listOf(
             NavTabSpec(s.navHome, Icons.Filled.Home, Icons.Outlined.Home),
             NavTabSpec(s.navServices, Icons.Filled.DesignServices, Icons.Outlined.DesignServices),
             NavTabSpec(s.navMyProjects, Icons.Filled.Apartment, Icons.Outlined.Apartment),
             NavTabSpec(s.navNotifications, Icons.Filled.Notifications, Icons.Outlined.Notifications, unreadNotifs),
-            NavTabSpec(s.navProfile, Icons.Filled.Person, Icons.Outlined.Person)
+            NavTabSpec(s.settings, Icons.Filled.Settings, Icons.Outlined.Settings)
         )
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(PureWhite)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(WarmIvory)) {
         val useNavRail = maxWidth >= 680.dp
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -254,7 +387,7 @@ private fun RoleAdaptiveScaffold(
                     containerColor = PureWhite,
                     header = {
                         Box(modifier = Modifier.padding(vertical = 12.dp)) {
-                            IvaaLogoHorizontal(iconSize = 28.dp)
+                            IvaaLogoMonogram(size = 34.dp)
                         }
                     }
                 ) {
@@ -263,14 +396,24 @@ private fun RoleAdaptiveScaffold(
                             selected = selectedTab == idx,
                             onClick = {
                                 selectedTab = idx
-                                if (role == UserRole.ADMIN && idx == 4) adminMoreSection = AdminMoreSection.HUB
+                                if (effectiveRole == UserRole.ADMIN && idx == 4) adminMoreSection = AdminMoreSection.HUB
                             },
                             icon = {
                                 BadgedBox(badge = { if (tab.badgeCount > 0) Badge { Text("${tab.badgeCount}") } }) {
-                                    Icon(if (selectedTab == idx) tab.selectedIcon else tab.unselectedIcon, contentDescription = tab.label)
+                                    Icon(
+                                        imageVector = if (selectedTab == idx) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
                                 }
                             },
-                            label = { Text(tab.label) }
+                            label = { Text(tab.label) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = DeepCharcoal,
+                                selectedTextColor = DeepCharcoal,
+                                indicatorColor = ChampagneGoldSoft,
+                                unselectedIconColor = SecondaryGray,
+                                unselectedTextColor = SecondaryGray
+                            )
                         )
                     }
                 }
@@ -286,22 +429,78 @@ private fun RoleAdaptiveScaffold(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .statusBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IvaaLogoHorizontal(iconSize = 30.dp, showSubtitle = false)
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = ChampagneGoldSoft,
-                                onClick = onSignOut
+                            IvaaLogoHorizontal(iconSize = 32.dp, showSubtitle = false)
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = if (effectiveRole == UserRole.ADMIN) "${profile.displayName} • Sign Out" else "CLIENT • Switch",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ChampagneGoldDark,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                                if (effectiveRole == UserRole.ADMIN) {
+                                    IconButton(
+                                        onClick = {
+                                            adminMoreSection = AdminMoreSection.NOTIFICATIONS
+                                            selectedTab = 4
+                                        },
+                                        modifier = Modifier.testTag("admin_topbar_alerts_btn")
+                                    ) {
+                                        BadgedBox(
+                                            badge = {
+                                                if (unreadNotifs > 0) {
+                                                    Badge(containerColor = TerracottaError, contentColor = PureWhite) {
+                                                        Text("$unreadNotifs")
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.NotificationsActive,
+                                                contentDescription = "Customer Activity Alerts",
+                                                tint = DeepCharcoal
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = { selectedTab = 4 },
+                                        modifier = Modifier.testTag("customer_topbar_settings_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Settings,
+                                            contentDescription = "Settings",
+                                            tint = DeepCharcoal
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = { showLogoutDialog = true },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = ChampagneGoldSoft,
+                                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.6f)),
+                                    modifier = Modifier.testTag("topbar_logout_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.Logout,
+                                            contentDescription = "Log Out",
+                                            tint = DeepCharcoal,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Log Out",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = DeepCharcoal
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -317,7 +516,7 @@ private fun RoleAdaptiveScaffold(
                                     selected = selectedTab == idx,
                                     onClick = {
                                         selectedTab = idx
-                                        if (role == UserRole.ADMIN && idx == 4) adminMoreSection = AdminMoreSection.HUB
+                                        if (effectiveRole == UserRole.ADMIN && idx == 4) adminMoreSection = AdminMoreSection.HUB
                                     },
                                     icon = {
                                         BadgedBox(badge = { if (tab.badgeCount > 0) Badge { Text("${tab.badgeCount}") } }) {
@@ -335,7 +534,7 @@ private fun RoleAdaptiveScaffold(
                                         unselectedIconColor = SecondaryGray,
                                         unselectedTextColor = SecondaryGray
                                     ),
-                                    modifier = Modifier.testTag("nav_tab_${role.name.lowercase()}_$idx")
+                                    modifier = Modifier.testTag("nav_tab_${effectiveRole.name.lowercase()}_$idx")
                                 )
                             }
                         }
@@ -358,8 +557,11 @@ private fun RoleAdaptiveScaffold(
                                     payments = payments,
                                     expenses = expenses,
                                     consultations = consultations,
+                                    customerActivities = customerActivities,
+                                    unreadNotificationCount = unreadNotifs,
                                     onQuickAction = { target ->
                                         when (target) {
+                                            "notifications" -> { adminMoreSection = AdminMoreSection.NOTIFICATIONS; selectedTab = 4 }
                                             "projects" -> selectedTab = 1
                                             "customers" -> selectedTab = 2
                                             "finance" -> selectedTab = 3
@@ -440,8 +642,10 @@ private fun RoleAdaptiveScaffold(
                                     vm = vm,
                                     initialSection = adminMoreSection,
                                     currentLanguage = currentLanguage,
+                                    fcmToken = fcmToken,
                                     onLanguageSelected = onLanguageSelected,
-                                    onSignOut = onSignOut
+                                    onRevisitOnboarding = onRevisitOnboarding,
+                                    onSignOut = { showLogoutDialog = true }
                                 )
                             }
                             else -> when (selectedTab) {
@@ -449,10 +653,25 @@ private fun RoleAdaptiveScaffold(
                                     profile = profile,
                                     settings = settings,
                                     projects = projects,
+                                    enquiries = enquiries,
                                     consultations = consultations,
-                                    onRequestQuotation = { customerServiceMode = 0; selectedTab = 1 },
-                                    onBookConsultation = { customerServiceMode = 1; selectedTab = 1 },
-                                    onGoToProjects = { selectedTab = 2 }
+                                    onExploreServices = { service ->
+                                        selectedServiceName = service
+                                        customerServiceMode = 0
+                                        selectedTab = 1
+                                    },
+                                    onOpenEnquiries = { service ->
+                                        selectedServiceName = service
+                                        customerServiceMode = 1
+                                        selectedTab = 1
+                                    },
+                                    onBookConsultation = { service ->
+                                        selectedServiceName = service
+                                        customerServiceMode = 2
+                                        selectedTab = 1
+                                    },
+                                    onGoToProjectUpdates = { selectedTab = 2 },
+                                    onOpenSettings = { selectedTab = 4 }
                                 )
                                 1 -> CustomerServicesAndBookingScreen(
                                     profile = profile,
@@ -461,8 +680,9 @@ private fun RoleAdaptiveScaffold(
                                     confirmedSlots = confirmedSlots,
                                     isBusy = isBusy,
                                     initialMode = customerServiceMode,
+                                    preselectedService = selectedServiceName,
                                     onSubmitEnquiry = { name, email, phone, service, loc, propType, budget, desc, uris ->
-                                        vm.runAction("Enquiry submitted to IVAA Studio") {
+                                        vm.runAction("Enquiry sent to IVAA Studio") {
                                             vm.repo.createEnquiry(name, email, phone, service, loc, propType, budget, desc, uris)
                                         }
                                     },
@@ -485,19 +705,32 @@ private fun RoleAdaptiveScaffold(
                                     }
                                 )
                                 3 -> CustomerNotificationsScreen(notifications) { id ->
-                                    vm.runAction("Notification read") { vm.financeRepo.markNotificationRead(id) }
+                                    vm.runAction("Notification marked read") { vm.financeRepo.markNotificationRead(id) }
                                 }
-                                else -> UserProfileAndSettingsScreen(
+                                else -> IvaaSettingsScreen(
                                     profile = profile,
-                                    notifications = notifications,
+                                    customerRecord = customers.firstOrNull(),
                                     settings = settings,
                                     currentLanguage = currentLanguage,
                                     onLanguageSelected = onLanguageSelected,
                                     onToggleNotifications = { enabled ->
-                                        vm.runAction("Notification preference saved") { vm.repo.updateUserPreferences(notificationsEnabled = enabled) }
+                                        vm.runAction("Notification preference saved") {
+                                            vm.repo.updateUserPreferences(notificationsEnabled = enabled)
+                                        }
                                     },
-                                    onMarkNotificationRead = { id -> vm.runAction("Marked read") { vm.financeRepo.markNotificationRead(id) } },
-                                    onSignOut = onSignOut
+                                    onUpdateProfile = { name, phone, email, city ->
+                                        vm.runAction("Profile updated") {
+                                            val result = vm.repo.updateCustomerProfile(name, phone, email, city)
+                                            if (result.isSuccess) {
+                                                sessionManager.updateSessionDetails(name, phone, email)
+                                            }
+                                            result
+                                        }
+                                    },
+                                    onRevisitOnboarding = onRevisitOnboarding,
+                                    onOpenAdminPortal = { showAdminPortalOverlay = true },
+                                    onRequestLogout = { showLogoutDialog = true },
+                                    onBack = null
                                 )
                             }
                         }
@@ -505,5 +738,15 @@ private fun RoleAdaptiveScaffold(
                 }
             }
         }
+    }
+
+    if (showLogoutDialog) {
+        IvaaLogoutConfirmationDialog(
+            onDismiss = { showLogoutDialog = false },
+            onConfirmLogout = {
+                showLogoutDialog = false
+                onConfirmLogout()
+            }
+        )
     }
 }
