@@ -29,7 +29,7 @@ import com.example.ui.theme.*
 import com.example.viewmodel.IvaaViewModel
 
 enum class AdminMoreSection {
-    HUB, NOTIFICATIONS, ENQUIRIES, VENDORS, CONSULTATIONS, SETTINGS
+    HUB, NOTIFICATIONS, REAL_ESTATE, ENQUIRIES, VENDORS, CONSULTATIONS, SETTINGS
 }
 
 @Composable
@@ -46,6 +46,11 @@ fun AdminMoreRootScreen(
     var section by remember(initialSection) { mutableStateOf(initialSection) }
 
     val enquiries by vm.enquiries.collectAsState()
+    val realEstateProperties by vm.realEstateProperties.collectAsState()
+    val adminAccounts by vm.adminAccounts.collectAsState()
+    val adminDevices by vm.adminDevices.collectAsState()
+    val emailQueue by vm.emailQueue.collectAsState()
+    val cloudSyncState by vm.cloudSyncState.collectAsState()
     val vendors by vm.vendors.collectAsState()
     val consultations by vm.consultations.collectAsState()
     val notifications by vm.notifications.collectAsState()
@@ -60,7 +65,8 @@ fun AdminMoreRootScreen(
     when (section) {
         AdminMoreSection.HUB -> {
             val pendingConsults = consultations.count { it.status == "Pending" }
-            val newEnq = enquiries.count { it.status == "New" }
+            val unreadEnq = enquiries.count { !it.isRead }
+            val realEstateLeads = enquiries.count { it.enquiryCategory == "Real Estate" || it.propertyId.isNotBlank() }
             val unreadAlerts = notifications.count { !it.read }
 
             LazyColumn(
@@ -76,7 +82,18 @@ fun AdminMoreRootScreen(
                         if (unreadAlerts > 0) "$unreadAlerts unread alert(s) • ${customerActivities.size} events" else "${notifications.size} alerts • ${customerActivities.size} customer events",
                         Icons.Outlined.NotificationsActive
                     ),
-                    Quad(AdminMoreSection.ENQUIRIES, s.enquiries, "$newEnq new enquiries", Icons.Outlined.QuestionAnswer),
+                    Quad(
+                        AdminMoreSection.ENQUIRIES,
+                        "Unified Enquiries",
+                        "$unreadEnq unread • ${enquiries.size} total (IVAA + External + Real Estate)",
+                        Icons.Outlined.QuestionAnswer
+                    ),
+                    Quad(
+                        AdminMoreSection.REAL_ESTATE,
+                        "Real Estate Listings",
+                        "${realEstateProperties.size} properties • $realEstateLeads interested leads",
+                        Icons.Outlined.HomeWork
+                    ),
                     Quad(AdminMoreSection.VENDORS, s.vendors, "${vendors.size} suppliers registered", Icons.Outlined.Storefront),
                     Quad(AdminMoreSection.CONSULTATIONS, s.consultations, "$pendingConsults awaiting confirmation", Icons.Outlined.EventAvailable),
                     Quad(AdminMoreSection.SETTINGS, s.settings, "Brand, GST, prefixes, language", Icons.Outlined.Settings)
@@ -84,7 +101,9 @@ fun AdminMoreRootScreen(
                 items(menu) { (target, title, subtitle, icon) ->
                     IvaaCard(
                         onClick = { section = target },
-                        containerColor = if (target == AdminMoreSection.NOTIFICATIONS && unreadAlerts > 0) ChampagneGoldSoft else PureWhite,
+                        containerColor = if ((target == AdminMoreSection.NOTIFICATIONS && unreadAlerts > 0) ||
+                            (target == AdminMoreSection.ENQUIRIES && unreadEnq > 0)
+                        ) ChampagneGoldSoft else PureWhite,
                         modifier = Modifier.testTag("more_${target.name.lowercase()}")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -96,6 +115,9 @@ fun AdminMoreRootScreen(
                             }
                             if (target == AdminMoreSection.NOTIFICATIONS && unreadAlerts > 0) {
                                 IvaaStatusPill("$unreadAlerts New")
+                                Spacer(modifier = Modifier.width(6.dp))
+                            } else if (target == AdminMoreSection.ENQUIRIES && unreadEnq > 0) {
+                                IvaaStatusPill("$unreadEnq Unread")
                                 Spacer(modifier = Modifier.width(6.dp))
                             }
                             Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SecondaryGray)
@@ -135,6 +157,10 @@ fun AdminMoreRootScreen(
                 notifications = notifications,
                 activities = customerActivities,
                 fcmToken = fcmToken,
+                adminAccounts = adminAccounts,
+                adminDevices = adminDevices,
+                emailQueue = emailQueue,
+                cloudSyncState = cloudSyncState,
                 onMarkNotificationRead = { id ->
                     vm.runAction("Alert marked read") { vm.financeRepo.markNotificationRead(id) }
                 },
@@ -144,11 +170,54 @@ fun AdminMoreRootScreen(
                 onBack = { section = AdminMoreSection.HUB }
             )
         }
+        AdminMoreSection.REAL_ESTATE -> {
+            RealEstateAdminScreen(
+                properties = realEstateProperties,
+                enquiries = enquiries,
+                isBusy = isBusy,
+                onSaveProperty = { existingId, title, type, listingCat, price, location, areaSqFt, beds, baths, desc, highlights, images, status, featured ->
+                    vm.runAction(if (existingId == null) "Property listed" else "Property updated") {
+                        vm.repo.saveRealEstateProperty(
+                            existingId = existingId,
+                            title = title,
+                            propertyType = type,
+                            listingCategory = listingCat,
+                            price = price,
+                            location = location,
+                            areaSqFt = areaSqFt,
+                            bedrooms = beds,
+                            bathrooms = baths,
+                            description = desc,
+                            highlights = highlights,
+                            imageUris = images,
+                            availabilityStatus = status,
+                            featured = featured
+                        )
+                    }
+                },
+                onQuickUpdatePriceStatus = { propId, newPrice, newStatus ->
+                    vm.runAction("Price & status updated") {
+                        vm.repo.updateRealEstatePriceAndStatus(propId, newPrice, newStatus)
+                    }
+                },
+                onDeleteProperty = { propId ->
+                    vm.runAction("Property deleted") {
+                        vm.repo.deleteRealEstateProperty(propId)
+                    }
+                },
+                onBack = { section = AdminMoreSection.HUB }
+            )
+        }
         AdminMoreSection.ENQUIRIES -> {
             AdminEnquiriesScreen(
                 enquiries = enquiries,
                 onUpdateEnquiry = { id, status, notes ->
                     vm.runAction("Enquiry updated") { vm.repo.updateEnquiryStatus(id, status, notes) }
+                },
+                onMarkEnquiryRead = { id, read ->
+                    vm.runAction(if (read) "Enquiry marked read" else "Enquiry marked unread") {
+                        vm.repo.markEnquiryRead(id, read)
+                    }
                 },
                 onConvertToProject = { enq ->
                     vm.runAction("Converted enquiry into project") {

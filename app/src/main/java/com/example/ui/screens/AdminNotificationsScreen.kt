@@ -38,6 +38,10 @@ fun AdminNotificationsHistoryScreen(
     notifications: List<AppNotification>,
     activities: List<CustomerActivityEvent>,
     fcmToken: String,
+    adminAccounts: List<AdminAccountRecord> = emptyList(),
+    adminDevices: List<AdminDeviceRegistration> = emptyList(),
+    emailQueue: List<EmailNotificationRecord> = emptyList(),
+    cloudSyncState: CloudSyncState = CloudSyncState(),
     onMarkNotificationRead: (String) -> Unit,
     onMarkAllRead: () -> Unit,
     onBack: () -> Unit
@@ -53,10 +57,20 @@ fun AdminNotificationsHistoryScreen(
     }
 
     val unreadCount = notifications.count { !it.read }
+    val activeAdmins = adminAccounts.filter { it.active }
+    val activeDevices = adminDevices.filter { it.active }
 
     val filteredNotifications = remember(notifications, filter) {
         when (filter) {
             "Unread" -> notifications.filter { !it.read }
+            "Real Estate" -> notifications.filter {
+                it.category.contains("Real Estate", ignoreCase = true) ||
+                    it.title.contains("REAL ESTATE", ignoreCase = true)
+            }
+            "External App" -> notifications.filter {
+                it.category.contains("External", ignoreCase = true) ||
+                    it.message.contains("External App", ignoreCase = true)
+            }
             "Logins & Registrations" -> notifications.filter {
                 it.category.contains("Customer Activity", ignoreCase = true) ||
                     it.message.contains("New Registration") ||
@@ -89,7 +103,7 @@ fun AdminNotificationsHistoryScreen(
                     }
                     Column {
                         Text("Admin Alerts & Activity", style = MaterialTheme.typography.headlineSmall, color = DeepCharcoal)
-                        Text("$unreadCount unread alert(s)", style = MaterialTheme.typography.bodySmall, color = ChampagneGoldDark)
+                        Text("$unreadCount unread alert(s) • ${activeAdmins.size} active admin(s)", style = MaterialTheme.typography.bodySmall, color = ChampagneGoldDark)
                     }
                 }
                 if (unreadCount > 0) {
@@ -103,7 +117,7 @@ fun AdminNotificationsHistoryScreen(
             }
         }
 
-        // Real-Time Push & FCM Status Card
+        // Real-Time Multi-Admin Push & FCM Status Card
         item {
             IvaaCard(containerColor = PureWhite) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -123,14 +137,26 @@ fun AdminNotificationsHistoryScreen(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Real-Time Admin Alerts", style = MaterialTheme.typography.titleSmall, color = DeepCharcoal)
+                        Text("Multi-Admin Push & Email Alerts", style = MaterialTheme.typography.titleSmall, color = DeepCharcoal)
                         Text(
-                            text = if (fcmToken.isNotBlank()) "FCM topic subscribed (ivaa_admin_alerts)" else "Live studio activity & device alerts active",
+                            text = if (fcmToken.isNotBlank()) {
+                                "Device FCM active • ${activeDevices.size} registered admin device(s) • Cloud ${if (cloudSyncState.isAdminCloudConnected) "Connected" else "Local"}"
+                            } else {
+                                "${activeAdmins.size} Admin accounts configured for dual delivery"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = SecondaryGray
                         )
                     }
                     IvaaStatusPill(if (hasPermission) "Active" else "Pending")
+                }
+                if (activeAdmins.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Recipients: " + activeAdmins.joinToString(" • ") { "${it.displayName} (${it.email})" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ChampagneGoldDark
+                    )
                 }
                 if (!hasPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -146,7 +172,7 @@ fun AdminNotificationsHistoryScreen(
 
         // Filter Chips
         item {
-            val filters = listOf("All", "Unread", "Logins & Registrations", "Enquiries & Bookings")
+            val filters = listOf("All", "Unread", "Real Estate", "External App", "Enquiries & Bookings", "Logins & Registrations")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filters) { f ->
                     FilterChip(
@@ -155,6 +181,29 @@ fun AdminNotificationsHistoryScreen(
                         label = { Text(f) },
                         colors = ivaaFilterChipColors()
                     )
+                }
+            }
+        }
+
+        // Email Alert Dispatch Log (both configured Admin emails)
+        if (emailQueue.isNotEmpty() && filter == "All") {
+            item {
+                IvaaSectionHeader(title = "Admin Email Alerts (${emailQueue.size})")
+            }
+            items(emailQueue.take(3), key = { "mail_${it.id}" }) { mail ->
+                IvaaCard(containerColor = PureWhite) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(mail.subject, style = MaterialTheme.typography.titleSmall, color = DeepCharcoal, modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IvaaStatusPill(mail.status)
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("To: ${mail.toEmails.joinToString(", ")}", style = MaterialTheme.typography.labelSmall, color = ChampagneGoldDark)
+                    Text("Source: ${mail.source}", style = MaterialTheme.typography.labelSmall, color = SecondaryGray)
                 }
             }
         }
@@ -177,7 +226,7 @@ fun AdminNotificationsHistoryScreen(
                             }
                             Text(act.customerName, style = MaterialTheme.typography.titleMedium, color = DeepCharcoal)
                         }
-                        IvaaStatusPill(act.activityType)
+                        IvaaStatusPill(act.activityType.substringBefore(":"))
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("Phone: ${act.phoneNumber}", style = MaterialTheme.typography.bodyMedium, color = DeepCharcoal)
@@ -206,7 +255,7 @@ fun AdminNotificationsHistoryScreen(
             item {
                 IvaaEmptyState(
                     title = "No Alerts in This View",
-                    subtitle = "Customer registrations, logins, project enquiries, and consultation requests will appear here immediately.",
+                    subtitle = "Customer registrations, logins, project enquiries, Real Estate leads, and External App requests will appear here immediately.",
                     icon = Icons.Outlined.NotificationsNone
                 )
             }

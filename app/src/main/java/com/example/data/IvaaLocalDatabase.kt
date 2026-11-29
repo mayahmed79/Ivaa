@@ -87,6 +87,7 @@ class LocalSessionManager(private val context: Context) {
     private val keyPhone = stringPreferencesKey("session_phone")
     private val keyOnboardingDone = booleanPreferencesKey("onboarding_slides_completed")
     private val keyFcmToken = stringPreferencesKey("fcm_device_token")
+    private val keyDeviceInstallId = stringPreferencesKey("device_install_id")
     private val keyDeliveredNotifs = stringSetPreferencesKey("delivered_system_notif_ids")
 
     val sessionFlow: Flow<LocalSession?> = context.localSessionStore.data.map { prefs ->
@@ -118,6 +119,14 @@ class LocalSessionManager(private val context: Context) {
     }
 
     suspend fun getActiveSessionOnce(): LocalSession? = sessionFlow.firstOrNull()
+
+    suspend fun getOrCreateDeviceInstallId(): String {
+        val existing = context.localSessionStore.data.map { it[keyDeviceInstallId] }.firstOrNull()
+        if (!existing.isNullOrBlank()) return existing
+        val created = "dev_${java.util.UUID.randomUUID().toString().replace("-", "").take(16)}"
+        context.localSessionStore.edit { prefs -> prefs[keyDeviceInstallId] = created }
+        return created
+    }
 
     suspend fun setSession(session: LocalSession) {
         context.localSessionStore.edit { prefs ->
@@ -158,7 +167,7 @@ class LocalSessionManager(private val context: Context) {
 
     /**
      * Clears ONLY the active session tokens without deleting onboarding state,
-     * FCM token, or any persisted customer/project database records.
+     * device ID, FCM token, or any persisted customer/project database records.
      */
     suspend fun clearSession() {
         context.localSessionStore.edit { prefs ->

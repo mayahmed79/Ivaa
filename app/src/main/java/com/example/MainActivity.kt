@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -156,7 +157,15 @@ private fun IvaaRootApp() {
                                 preLoginDestination = PreLoginDestination.LOGIN
                                 scope.launch {
                                     if (session.role == UserRole.ADMIN) {
-                                        IvaaNotificationHelper.unsubscribeAdminFcmTopic()
+                                        val dao = IvaaLocalDatabase.getInstance(context.applicationContext).recordDao()
+                                        val deviceId = sessionManager.getOrCreateDeviceInstallId()
+                                        IvaaCloudSyncEngine.signOutAdminDevice(
+                                            context = context.applicationContext,
+                                            dao = dao,
+                                            adminUserId = session.userId,
+                                            adminName = session.displayName,
+                                            deviceId = deviceId
+                                        )
                                     }
                                     sessionManager.clearSession()
                                 }
@@ -181,17 +190,23 @@ private fun WorkspaceIvaaShell(
     onSwitchToAdminSession: (LocalSession) -> Unit,
     onSignedOut: () -> Unit
 ) {
+    val appContext = LocalContext.current.applicationContext
     val vm: IvaaViewModel = viewModel(
         key = "${session.userId}_${session.role.name}",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val dao = IvaaLocalDatabase.getInstance(app).recordDao()
-                val coreRepo = IvaaRepository(dao, session)
+                val coreRepo = IvaaRepository(dao, session, app.applicationContext)
                 IvaaViewModel(coreRepo, IvaaFinanceRepository(coreRepo), session.userId)
             }
         }
     )
+
+    LaunchedEffect(session.userId) {
+        IvaaCloudSyncEngine.refreshAuthSnapshot()
+        IvaaCloudSyncEngine.startRealEstatePublicSync(appContext, vm.repo.dao)
+    }
 
     val stage by vm.sessionStage.collectAsStateWithLifecycle()
     val errorMsg by vm.errorMessage.collectAsStateWithLifecycle()
@@ -292,6 +307,7 @@ private fun RoleAdaptiveScaffold(
     var selectedServiceName by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showAdminPortalOverlay by remember { mutableStateOf(false) }
+    var showRealEstateOverlay by remember { mutableStateOf(false) }
 
     val customers by vm.customers.collectAsStateWithLifecycle()
     val enquiries by vm.enquiries.collectAsStateWithLifecycle()
@@ -307,6 +323,10 @@ private fun RoleAdaptiveScaffold(
     val confirmedSlots by vm.confirmedSlots.collectAsStateWithLifecycle()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val customerActivities by vm.customerActivities.collectAsStateWithLifecycle()
+    val realEstateProperties by vm.realEstateProperties.collectAsStateWithLifecycle()
+    val adminAccounts by vm.adminAccounts.collectAsStateWithLifecycle()
+    val adminDevices by vm.adminDevices.collectAsStateWithLifecycle()
+    val cloudSyncState by vm.cloudSyncState.collectAsStateWithLifecycle()
     val settings by vm.companySettings.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
 
@@ -319,11 +339,42 @@ private fun RoleAdaptiveScaffold(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* Permission result handled gracefully by IvaaNotificationHelper */ }
 
-    // Subscribe authorized Admin devices to FCM topic & surface real-time local heads-up notifications without duplicates
-    LaunchedEffect(effectiveRole, profile.userId) {
+    // Subscribe authorized Admin devices to FCM topic, register device independently, and start Cloud Sync listeners
+    LaunchedEffect(effectiveRole, profile.userId, cloudSyncState.isAdminCloudConnected, fcmToken) {
         if (effectiveRole == UserRole.ADMIN) {
+            val deviceId = sessionManager.getOrCreateDeviceInstallId()
             IvaaNotificationHelper.subscribeAdminFcmTopic { token ->
-                scope.launch { sessionManager.saveFcmToken(token) }
+                scope.launch {
+                    sessionManager.saveFcmToken(token)
+                    IvaaCloudSyncEngine.syncAdminDeviceToCloud(
+                        context = context.applicationContext,
+                        dao = vm.repo.dao,
+                        adminUserId = profile.userId,
+                        adminName = profile.displayName,
+                        deviceId = deviceId,
+                        fcmToken = token,
+                        active = true
+                    )
+                }
+            }
+            if (fcmToken.isNotBlank()) {
+                IvaaNotificationDispatcher.registerAdminDevice(
+                    dao = vm.repo.dao,
+                    adminUserId = profile.userId,
+                    adminName = profile.displayName,
+                    deviceId = deviceId,
+                    fcmToken = fcmToken
+                )
+            }
+            if (cloudSyncState.isAdminCloudConnected) {
+                IvaaCloudSyncEngine.startAdminRealtimeSync(
+                    context = context.applicationContext,
+                    dao = vm.repo.dao,
+                    adminUserId = profile.userId,
+                    adminName = profile.displayName,
+                    deviceId = deviceId,
+                    fcmToken = fcmToken
+                )
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 !IvaaNotificationHelper.hasNotificationPermission(context)
@@ -351,6 +402,7 @@ private fun RoleAdaptiveScaffold(
 
     // If customer scrolls to Admin Portal inside Settings, present the dedicated secure Admin Login screen
     if (showAdminPortalOverlay && effectiveRole != UserRole.ADMIN) {
+        BackHandler { showAdminPortalOverlay = false }
         AdminLoginScreen(
             onBack = { showAdminPortalOverlay = false },
             onAdminAuthenticated = { adminSession ->
@@ -358,6 +410,40 @@ private fun RoleAdaptiveScaffold(
                 onSwitchToAdminSession(adminSession)
             }
         )
+        return
+    }
+
+    // Full-screen Customer Real Estate catalog & property enquiry screen
+    if (showRealEstateOverlay && effectiveRole != UserRole.ADMIN) {
+        BackHandler { showRealEstateOverlay = false }
+        Scaffold(
+            containerColor = WarmIvory,
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { innerPad ->
+            Column(modifier = Modifier.fillMaxSize().padding(innerPad)) {
+                if (errorMsg != null) {
+                    IvaaErrorBanner(message = errorMsg, onDismiss = vm::clearError)
+                }
+                RealEstateCustomerScreen(
+                    profile = profile,
+                    settings = settings,
+                    properties = realEstateProperties,
+                    isBusy = isBusy,
+                    onSubmitPropertyEnquiry = { prop, custName, phone, email, msg ->
+                        vm.runAction("Property enquiry sent to IVAA Admins") {
+                            vm.repo.createRealEstateEnquiry(
+                                property = prop,
+                                customerName = custName,
+                                phone = phone,
+                                email = email,
+                                message = msg
+                            )
+                        }
+                    },
+                    onBack = { showRealEstateOverlay = false }
+                )
+            }
+        }
         return
     }
 
@@ -558,10 +644,55 @@ private fun RoleAdaptiveScaffold(
                                     expenses = expenses,
                                     consultations = consultations,
                                     customerActivities = customerActivities,
+                                    realEstateProperties = realEstateProperties,
+                                    adminAccounts = adminAccounts,
+                                    adminDevices = adminDevices,
+                                    cloudSyncState = cloudSyncState,
                                     unreadNotificationCount = unreadNotifs,
+                                    onConnectAdminCloud = {
+                                        vm.runAction("Admin Cloud Sync connected") {
+                                            val adminSession = LocalSession(
+                                                userId = profile.userId,
+                                                role = UserRole.ADMIN,
+                                                displayName = profile.displayName,
+                                                email = profile.email,
+                                                phone = profile.phone
+                                            )
+                                            val res = IvaaCloudSyncEngine.connectAdminCloudWithGoogle(
+                                                activityContext = context,
+                                                dao = vm.repo.dao,
+                                                adminSession = adminSession
+                                            )
+                                            if (res.isSuccess) {
+                                                val deviceId = sessionManager.getOrCreateDeviceInstallId()
+                                                IvaaCloudSyncEngine.startAdminRealtimeSync(
+                                                    context = context.applicationContext,
+                                                    dao = vm.repo.dao,
+                                                    adminUserId = profile.userId,
+                                                    adminName = profile.displayName,
+                                                    deviceId = deviceId,
+                                                    fcmToken = fcmToken
+                                                )
+                                                Result.success(Unit)
+                                            } else {
+                                                Result.failure(res.exceptionOrNull() ?: Exception("Cloud Sync failed"))
+                                            }
+                                        }
+                                    },
+                                    onUpdateAdminContact = { adminId, email, phone ->
+                                        vm.runAction("Admin contact updated") {
+                                            vm.repo.updateAdminContactDetails(adminId, email, phone)
+                                        }
+                                    },
+                                    onGrantSecondAdminCloud = { uid, email ->
+                                        vm.runAction("2nd Admin Cloud Access granted") {
+                                            IvaaCloudSyncEngine.grantSecondAdminFirestoreAccess(context.applicationContext, uid, email)
+                                        }
+                                    },
                                     onQuickAction = { target ->
                                         when (target) {
                                             "notifications" -> { adminMoreSection = AdminMoreSection.NOTIFICATIONS; selectedTab = 4 }
+                                            "realestate" -> { adminMoreSection = AdminMoreSection.REAL_ESTATE; selectedTab = 4 }
                                             "projects" -> selectedTab = 1
                                             "customers" -> selectedTab = 2
                                             "finance" -> selectedTab = 3
@@ -655,6 +786,8 @@ private fun RoleAdaptiveScaffold(
                                     projects = projects,
                                     enquiries = enquiries,
                                     consultations = consultations,
+                                    realEstateProperties = realEstateProperties,
+                                    onOpenRealEstate = { showRealEstateOverlay = true },
                                     onExploreServices = { service ->
                                         selectedServiceName = service
                                         customerServiceMode = 0

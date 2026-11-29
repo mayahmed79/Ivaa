@@ -115,6 +115,15 @@ data class Enquiry(
     val referenceImageUris: List<String> = emptyList(),
     val status: String = "New",
     val followUpNotes: String = "",
+    val source: String = "IVAA App",
+    val sourceAppName: String = "IVAA Architects & Interiors",
+    val enquiryCategory: String = "Service Enquiry",
+    val propertyId: String = "",
+    val propertyTitle: String = "",
+    val isRead: Boolean = false,
+    val readByAdminIds: List<String> = emptyList(),
+    val dedupKey: String = "",
+    val submittedAtDisplay: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -424,13 +433,78 @@ fun formatDateTimeNow(): String =
 
 @Keep
 @IgnoreExtraProperties
+data class RealEstateProperty(
+    @DocumentId val id: String = "",
+    val propertyCode: String = "",
+    val title: String = "",
+    val propertyType: String = "Residential",
+    val listingCategory: String = "For Sale",
+    val price: Double = 0.0,
+    val priceDisplay: String = "",
+    val location: String = "",
+    val areaSqFt: String = "",
+    val bedrooms: String = "",
+    val bathrooms: String = "",
+    val description: String = "",
+    val highlights: String = "",
+    val imageUris: List<String> = emptyList(),
+    val coverDrawableKey: String = "villa",
+    val availabilityStatus: String = "Available",
+    val featured: Boolean = false,
+    val createdByAdminId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdminAccountRecord(
+    @DocumentId val id: String = "",
+    val adminId: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val linkedAuthUid: String = "",
+    val active: Boolean = true,
+    val isPrimary: Boolean = false,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdminDeviceRegistration(
+    @DocumentId val id: String = "",
+    val adminUserId: String = "",
+    val adminName: String = "",
+    val deviceId: String = "",
+    val fcmToken: String = "",
+    val platform: String = "android",
+    val active: Boolean = true,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class EmailNotificationRecord(
+    @DocumentId val id: String = "",
+    val toEmails: List<String> = emptyList(),
+    val subject: String = "",
+    val body: String = "",
+    val enquiryId: String = "",
+    val source: String = "IVAA App",
+    val status: String = "Queued",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class CompanySettings(
     @DocumentId val id: String = "default",
     val companyName: String = "IVAA Architects & Interiors",
     val tagline: String = "Design. Build. Manage.",
     val address: String = "No. 42, Cathedral Garden Avenue, Chennai",
-    val phone: String = "+91 98400 10001",
-    val email: String = "studio@ivaa.in",
+    val phone: String = "+91 93447 88139",
+    val email: String = "mayahmed79@gmail.com",
     val gstNumber: String = "",
     val invoicePrefix: String = "IVAA-INV",
     val quotationPrefix: String = "IVAA-QT",
@@ -456,11 +530,17 @@ object IvaaCatalog {
         "Modular Interiors",
         "Turnkey Projects",
         "3D Design & Visualization",
-        "Consultation Services"
+        "Consultation Services",
+        "Real Estate"
     )
     val projectStatuses = listOf("Planning", "Design", "Approval", "In Progress", "On Hold", "Completed")
     val enquiryStatuses = listOf("New", "Contacted", "Discussion", "Quotation Sent", "Converted", "Rejected")
-    val propertyTypes = listOf("Luxury Villa", "Penthouse / Apartment", "Independent Home", "Commercial Studio", "Office / Retail", "Renovation Project")
+    val enquirySources = listOf("IVAA App", "External App")
+    val enquiryCategories = listOf("Service Enquiry", "Service Request", "Real Estate")
+    val realEstateTypes = listOf("Residential", "Commercial", "Apartment", "Independent House", "Villa", "Plot / Land")
+    val realEstateListingCategories = listOf("For Sale", "For Lease", "New Launch")
+    val realEstateStatuses = listOf("Available", "Reserved", "Sold")
+    val propertyTypes = listOf("Luxury Villa", "Penthouse / Apartment", "Independent Home", "Commercial Studio", "Office / Retail", "Renovation Project", "Plot / Land")
     val consultationServices = listOf(
         "Architecture & Planning",
         "Residential Construction",
@@ -474,7 +554,8 @@ object IvaaCatalog {
         "Modular Interiors",
         "Turnkey Projects",
         "3D Design & Visualization",
-        "Consultation Services"
+        "Consultation Services",
+        "Real Estate Advisory"
     )
     val consultationTimeSlots = listOf("10:00 AM", "11:30 AM", "02:00 PM", "03:30 PM", "05:00 PM")
     val expenseCategories = listOf("Material", "Labour", "Vendor", "Site", "Office")

@@ -54,6 +54,8 @@ fun CustomerHomeScreen(
     projects: List<Project>,
     enquiries: List<Enquiry>,
     consultations: List<ConsultationBooking>,
+    realEstateProperties: List<RealEstateProperty> = emptyList(),
+    onOpenRealEstate: () -> Unit = {},
     onExploreServices: (String?) -> Unit,
     onOpenEnquiries: (String?) -> Unit,
     onBookConsultation: (String?) -> Unit,
@@ -211,12 +213,21 @@ fun CustomerHomeScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CustomerHubTile(
+                        title = "Real Estate",
+                        subtitle = if (realEstateProperties.isEmpty()) "Villas, Flats & Plots" else "${realEstateProperties.size} Verified Listings",
+                        icon = Icons.Outlined.HomeWork,
+                        onClick = onOpenRealEstate,
+                        modifier = Modifier.weight(1f).testTag("hub_real_estate")
+                    )
+                    CustomerHubTile(
                         title = "Contact IVAA",
                         subtitle = "Call or Email Studio",
                         icon = Icons.Outlined.SupportAgent,
                         onClick = { showContactDialog = true },
                         modifier = Modifier.weight(1f).testTag("hub_contact_ivaa")
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CustomerHubTile(
                         title = "Profile & Settings",
                         subtitle = "Account & Preferences",
@@ -224,6 +235,119 @@ fun CustomerHomeScreen(
                         onClick = onOpenSettings,
                         modifier = Modifier.weight(1f).testTag("hub_profile_settings")
                     )
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        // 2b. Real Estate Home Showcase Section
+        item {
+            IvaaSectionHeader(
+                title = "IVAA Real Estate",
+                actionLabel = "Browse All",
+                onActionClick = onOpenRealEstate
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            if (realEstateProperties.isEmpty()) {
+                IvaaCard(
+                    onClick = onOpenRealEstate,
+                    containerColor = PureWhite,
+                    modifier = Modifier.testTag("home_real_estate_banner")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = CircleShape,
+                            color = ChampagneGoldSoft,
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.HomeWork, contentDescription = "Real Estate", tint = ChampagneGoldDark)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Explore IVAA Properties", style = MaterialTheme.typography.titleMedium, color = DeepCharcoal)
+                            Text(
+                                "Residential, Commercial, Villas, Apartments, Independent Houses & Plots.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SecondaryGray
+                            )
+                        }
+                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = ChampagneGoldDark)
+                    }
+                }
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(realEstateProperties.take(6), key = { it.id }) { prop ->
+                        Surface(
+                            onClick = onOpenRealEstate,
+                            modifier = Modifier.width(230.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            color = PureWhite,
+                            border = BorderStroke(1.dp, HairlineBorder),
+                            shadowElevation = 2.dp
+                        ) {
+                            Column {
+                                Box(modifier = Modifier.fillMaxWidth().height(124.dp)) {
+                                    if (prop.imageUris.isNotEmpty()) {
+                                        AsyncImage(
+                                            model = prop.imageUris.first(),
+                                            contentDescription = prop.title,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(id = fallbackDrawableForProperty(prop.coverDrawableKey)),
+                                            contentDescription = prop.title,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                    Surface(
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = PureWhite.copy(alpha = 0.92f)
+                                    ) {
+                                        Text(
+                                            text = prop.availabilityStatus,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (prop.availabilityStatus == "Available") SageSuccess else ChampagneGoldDark,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = prop.propertyType.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ChampagneGoldDark
+                                    )
+                                    Text(
+                                        text = prop.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = DeepCharcoal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = prop.location,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SecondaryGray,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = prop.priceDisplay.ifBlank { formatInr(prop.price) },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = DeepCharcoal,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -416,6 +416,95 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["companyName", "tagline", "address", "phone", "email", "invoicePrefix", "quotationPrefix", "gstEnabled", "defaultGstPercent", "staffCanUploadPhotos", "staffCanUpdateMilestones", "updatedAt"]
+    },
+    "RealEstateProperty": {
+      "title": "RealEstateProperty",
+      "description": "IVAA Real Estate listing (Residential, Commercial, Apartment, Independent House, Villa, Plot / Land)",
+      "type": "object",
+      "properties": {
+        "propertyCode": { "type": "string" },
+        "title": { "type": "string" },
+        "propertyType": { "type": "string", "enum": ["Residential", "Commercial", "Apartment", "Independent House", "Villa", "Plot / Land"] },
+        "listingCategory": { "type": "string", "enum": ["For Sale", "For Rent", "For Lease"] },
+        "price": { "type": "number" },
+        "priceDisplay": { "type": "string" },
+        "location": { "type": "string" },
+        "areaSqFt": { "type": "string" },
+        "bedrooms": { "type": "string" },
+        "bathrooms": { "type": "string" },
+        "description": { "type": "string" },
+        "highlights": { "type": "string" },
+        "imageUris": { "type": "array" },
+        "coverDrawableKey": { "type": "string" },
+        "availabilityStatus": { "type": "string", "enum": ["Available", "Reserved", "Sold"] },
+        "featured": { "type": "boolean" },
+        "createdByAdminId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["propertyCode", "title", "propertyType", "listingCategory", "price", "location", "availabilityStatus", "createdAt", "updatedAt"]
+    },
+    "AdminAccountRecord": {
+      "title": "AdminAccountRecord",
+      "description": "Dynamic multi-admin directory preserving both existing Admin accounts",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "linkedAuthUid": { "type": "string" },
+        "active": { "type": "boolean" },
+        "isPrimary": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "displayName", "email", "phone", "active", "updatedAt"]
+    },
+    "AdminDeviceRegistration": {
+      "title": "AdminDeviceRegistration",
+      "description": "Multi-device FCM registration per Admin account",
+      "type": "object",
+      "properties": {
+        "adminUserId": { "type": "string" },
+        "adminName": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "fcmToken": { "type": "string" },
+        "platform": { "type": "string" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUserId", "adminName", "deviceId", "fcmToken", "platform", "active", "updatedAt"]
+    },
+    "CustomerActivityEvent": {
+      "title": "CustomerActivityEvent",
+      "description": "Customer login, registration, and enquiry event stream for Admin monitoring",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "activityType": { "type": "string" },
+        "timestampDisplay": { "type": "string" },
+        "readByAdmin": { "type": "boolean" },
+        "dedupKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "customerName", "phoneNumber", "activityType", "timestampDisplay", "readByAdmin", "createdAt"]
+    },
+    "MailQueueItem": {
+      "title": "MailQueueItem",
+      "description": "Admin email notification audit & delivery queue",
+      "type": "object",
+      "properties": {
+        "toEmails": { "type": "array" },
+        "subject": { "type": "string" },
+        "body": { "type": "string" },
+        "enquiryId": { "type": "string" },
+        "source": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["toEmails", "subject", "body", "enquiryId", "source", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -424,7 +513,13 @@
     "/customers/{customerId}": { "schema": { "$ref": "#/entities/Customer" }, "description": "Customer directory" },
     "/staff/{staffId}": { "schema": { "$ref": "#/entities/StaffMember" }, "description": "Approved staff directory" },
     "/staffApplications/{applicationId}": { "schema": { "$ref": "#/entities/StaffApplication" }, "description": "Staff approval requests" },
-    "/enquiries/{enquiryId}": { "schema": { "$ref": "#/entities/Enquiry" }, "description": "Customer project enquiries" },
+    "/enquiries/{enquiryId}": { "schema": { "$ref": "#/entities/Enquiry" }, "description": "Unified customer, real estate & external app enquiries" },
+    "/enquiryIntake/{intakeId}": { "schema": { "$ref": "#/entities/Enquiry" }, "description": "Write-only customer enquiry dropbox promoted to enquiries" },
+    "/realEstateProperties/{propertyId}": { "schema": { "$ref": "#/entities/RealEstateProperty" }, "description": "Real Estate listings catalog" },
+    "/adminAccounts/{adminId}": { "schema": { "$ref": "#/entities/AdminAccountRecord" }, "description": "Dynamic multi-admin contact & notification registry" },
+    "/adminDevices/{deviceDocId}": { "schema": { "$ref": "#/entities/AdminDeviceRegistration" }, "description": "Multi-device FCM tokens per Admin" },
+    "/customerActivities/{activityId}": { "schema": { "$ref": "#/entities/CustomerActivityEvent" }, "description": "Customer login & enquiry activity log" },
+    "/mailQueue/{mailId}": { "schema": { "$ref": "#/entities/MailQueueItem" }, "description": "Admin email alert queue & status" },
     "/projects/{projectId}": { "schema": { "$ref": "#/entities/Project" }, "description": "Architecture & interior design projects" },
     "/projectUpdates/{updateId}": { "schema": { "$ref": "#/entities/ProjectUpdate" }, "description": "Site updates, photos & documents" },
     "/milestones/{milestoneId}": { "schema": { "$ref": "#/entities/Milestone" }, "description": "Project milestones" },

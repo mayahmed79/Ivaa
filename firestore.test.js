@@ -492,3 +492,156 @@ test("Finance, Vendors, Quotations, Invoices & Consultation double-booking preve
     })
   );
 });
+
+test("Multi-Admin RBAC, enquiryIntake write-only dropbox, Real Estate public catalog, adminDevices & mailQueue", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const a1Db = adminDb();
+  const a2Uid = "admin_002_imaya";
+  const a2Db = testEnv
+    .authenticatedContext(a2Uid, { email: "imaya@ivaa.in", email_verified: true })
+    .firestore();
+  const cADb = custADb();
+  const ts = pastDate(8000);
+
+  // Admin 1 grants Admin 2 equal Firestore privileges via /admins/{uid}
+  await assertSucceeds(
+    a1Db.collection("admins").doc(a2Uid).set({
+      userId: a2Uid,
+      email: "imaya@ivaa.in",
+      createdAt: ts,
+    })
+  );
+
+  // Customer (even without Google Auth) can submit a strictly schema-validated enquiry into write-only enquiryIntake
+  await assertSucceeds(
+    unauth.collection("enquiryIntake").doc("intake_001").set({
+      enquiryCode: "IVAA-ENQ-5001",
+      userId: "cust_phone_9840155443",
+      customerName: "Mother Phone 2",
+      email: "mother@example.com",
+      phone: "+91 98401 55443",
+      serviceRequired: "Architecture Enquiry",
+      projectLocation: "Chennai",
+      propertyType: "Villa",
+      approxBudget: 6500000,
+      description: "Need custom villa elevation & interiors",
+      status: "New",
+      source: "IVAA App",
+      sourceAppName: "IVAA Architects & Interiors",
+      enquiryCategory: "Service Enquiry",
+      propertyId: "",
+      propertyTitle: "",
+      dedupKey: "ivaa app|service enquiry|9840155443|architecture enquiry",
+      submittedAtDisplay: "28 Nov 2026, 10:30 AM",
+      createdAt: ts,
+    })
+  );
+
+  // Unauthenticated & non-admin users CANNOT read, list, update, or delete enquiryIntake (strict PII isolation)
+  await assertFails(unauth.collection("enquiryIntake").doc("intake_001").get());
+  await assertFails(unauth.collection("enquiryIntake").get());
+  await assertFails(cADb.collection("enquiryIntake").get());
+
+  // Malformed intake (e.g. non-New status or missing customerName) is rejected
+  await assertFails(
+    unauth.collection("enquiryIntake").doc("intake_bad").set({
+      enquiryCode: "IVAA-ENQ-BAD",
+      userId: "x",
+      customerName: "",
+      phone: "12",
+      serviceRequired: "Hack",
+      status: "Converted",
+      source: "IVAA App",
+      createdAt: ts,
+    })
+  );
+
+  // BOTH Admin 1 and Admin 2 can read enquiryIntake and promote/delete it
+  await assertSucceeds(a1Db.collection("enquiryIntake").get());
+  await assertSucceeds(a2Db.collection("enquiryIntake").get());
+
+  // Real Estate: Admin 1 & Admin 2 can create/update/delete; Customers & unauth can read/list ONLY
+  await assertSucceeds(
+    a1Db.collection("realEstateProperties").doc("prop_001").set({
+      propertyCode: "IVAA-RE-101",
+      title: "ECR Sea-Facing Luxury Villa",
+      propertyType: "Villa",
+      listingCategory: "For Sale",
+      price: 38500000,
+      priceDisplay: "₹3,85,00,000",
+      location: "East Coast Road, Chennai",
+      areaSqFt: "4200 sq.ft",
+      bedrooms: "4 BHK",
+      bathrooms: "5 Bath",
+      description: "Bespoke courtyard villa by IVAA",
+      highlights: "Private pool, landscaped lawn",
+      imageUris: [],
+      coverDrawableKey: "villa",
+      availabilityStatus: "Available",
+      featured: true,
+      createdByAdminId: "local_admin_ahmed",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(unauth.collection("realEstateProperties").get());
+  await assertSucceeds(cADb.collection("realEstateProperties").doc("prop_001").get());
+  await assertFails(
+    cADb.collection("realEstateProperties").doc("prop_001").update({
+      price: 100,
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertSucceeds(
+    a2Db.collection("realEstateProperties").doc("prop_001").update({
+      availabilityStatus: "Reserved",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Admin Accounts, Admin Devices & Mail Queue are strictly Admin-only (both Admin 1 & Admin 2 allowed)
+  await assertSucceeds(
+    a1Db.collection("adminAccounts").doc("local_admin_ahmed").set({
+      adminId: "local_admin_ahmed",
+      displayName: "Ahmed Ali",
+      email: "mayahmed79@gmail.com",
+      phone: "+91 93447 88139",
+      linkedAuthUid: ADMIN_UID,
+      active: true,
+      isPrimary: true,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    a2Db.collection("adminDevices").doc("local_admin_imaya_dev1").set({
+      adminUserId: "local_admin_imaya",
+      adminName: "Imaya",
+      deviceId: "dev1",
+      fcmToken: "fcm_token_imaya_device_1234567890",
+      platform: "android",
+      active: true,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    a1Db.collection("mailQueue").doc("mail_001").set({
+      toEmails: ["mayahmed79@gmail.com", "imaya@ivaa.in"],
+      subject: "NEW CUSTOMER ENQUIRY",
+      body: "Customer submitted an enquiry",
+      enquiryId: "intake_001",
+      source: "IVAA App",
+      status: "Queued",
+      createdAt: ts,
+    })
+  );
+
+  await assertFails(unauth.collection("adminAccounts").get());
+  await assertFails(cADb.collection("adminAccounts").get());
+  await assertFails(unauth.collection("adminDevices").get());
+  await assertFails(cADb.collection("adminDevices").get());
+  await assertFails(unauth.collection("mailQueue").get());
+  await assertFails(cADb.collection("mailQueue").get());
+  await assertFails(unauth.collection("customerActivities").get());
+  await assertFails(cADb.collection("customerActivities").get());
+});
+

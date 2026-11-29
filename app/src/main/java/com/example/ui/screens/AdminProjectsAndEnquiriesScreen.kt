@@ -417,45 +417,206 @@ private fun AdminProjectDetailDialog(
 fun AdminEnquiriesScreen(
     enquiries: List<Enquiry>,
     onUpdateEnquiry: (String, String, String) -> Unit,
+    onMarkEnquiryRead: (String, Boolean) -> Unit = { _, _ -> },
     onConvertToProject: (Enquiry) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val s = LocalIvaaStrings.current
-    var statusFilter by remember { mutableStateOf("All") }
+    var activeFilter by remember { mutableStateOf("All") }
     var selectedEnquiry by remember { mutableStateOf<Enquiry?>(null) }
 
-    val filtered = remember(enquiries, statusFilter) {
-        enquiries.filter { statusFilter == "All" || it.status == statusFilter }
+    val unreadCount = enquiries.count { !it.isRead }
+    val externalCount = enquiries.count { it.source.equals("External App", ignoreCase = true) }
+    val realEstateCount = enquiries.count { it.enquiryCategory.equals("Real Estate", ignoreCase = true) || it.propertyId.isNotBlank() }
+    val serviceReqCount = enquiries.count { it.enquiryCategory.equals("Service Request", ignoreCase = true) }
+
+    val filters = listOf(
+        "All",
+        "Unread ($unreadCount)",
+        "New",
+        "IVAA App",
+        "External App ($externalCount)",
+        "Service Requests ($serviceReqCount)",
+        "Real Estate ($realEstateCount)"
+    )
+
+    val filtered = remember(enquiries, activeFilter) {
+        when {
+            activeFilter == "All" -> enquiries
+            activeFilter.startsWith("Unread") -> enquiries.filter { !it.isRead }
+            activeFilter == "New" -> enquiries.filter { it.status == "New" }
+            activeFilter == "IVAA App" -> enquiries.filter { !it.source.equals("External App", ignoreCase = true) }
+            activeFilter.startsWith("External App") -> enquiries.filter { it.source.equals("External App", ignoreCase = true) }
+            activeFilter.startsWith("Service Requests") -> enquiries.filter { it.enquiryCategory.equals("Service Request", ignoreCase = true) }
+            activeFilter.startsWith("Real Estate") -> enquiries.filter {
+                it.enquiryCategory.equals("Real Estate", ignoreCase = true) || it.propertyId.isNotBlank()
+            }
+            else -> enquiries
+        }
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(WarmIvory),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(WarmIvory),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
-                Text(s.enquiries, style = MaterialTheme.typography.headlineSmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = DeepCharcoal)
+                    }
+                    Column {
+                        Text(s.enquiries, style = MaterialTheme.typography.headlineSmall, color = DeepCharcoal)
+                        Text(
+                            text = "${enquiries.size} total • $unreadCount unread • $externalCount external • $realEstateCount real estate",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ChampagneGoldDark
+                        )
+                    }
+                }
             }
+            Spacer(modifier = Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("All") + IvaaCatalog.enquiryStatuses) { st ->
-                    FilterChip(selected = statusFilter == st, onClick = { statusFilter = st }, label = { Text(st) })
+                items(filters) { f ->
+                    FilterChip(
+                        selected = activeFilter == f,
+                        onClick = { activeFilter = f },
+                        label = { Text(f) },
+                        colors = ivaaFilterChipColors(),
+                        modifier = Modifier.testTag("enquiry_filter_${f.substringBefore(" ").lowercase()}")
+                    )
                 }
             }
         }
         if (filtered.isEmpty()) {
-            item { IvaaEmptyState("No Enquiries", "Customer enquiries will appear here live.") }
+            item {
+                IvaaEmptyState(
+                    title = "No Enquiries in This View",
+                    subtitle = "Customer enquiries from IVAA App, Real Estate listings, and External Apps appear here in real time for both Admins.",
+                    icon = Icons.Outlined.QuestionAnswer
+                )
+            }
         } else {
             items(filtered, key = { it.id }) { enq ->
-                IvaaCard(onClick = { selectedEnquiry = enq }) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(enq.enquiryCode, style = MaterialTheme.typography.labelMedium, color = ChampagneGoldDark)
+                val isExternal = enq.source.equals("External App", ignoreCase = true)
+                val isRealEstate = enq.enquiryCategory.equals("Real Estate", ignoreCase = true) || enq.propertyId.isNotBlank()
+                val submittedTime = enq.submittedAtDisplay.ifBlank { formatTimestamp(enq.createdAt) }
+
+                IvaaCard(
+                    onClick = {
+                        selectedEnquiry = enq
+                        if (!enq.isRead) onMarkEnquiryRead(enq.id, true)
+                    },
+                    containerColor = if (enq.isRead) PureWhite else ChampagneGoldSoft,
+                    modifier = Modifier.testTag("admin_enquiry_card_${enq.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (!enq.isRead) {
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = TerracottaError,
+                                    modifier = Modifier.size(9.dp)
+                                ) {}
+                            }
+                            Text(
+                                text = enq.enquiryCode,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ChampagneGoldDark
+                            )
+                        }
                         IvaaStatusPill(enq.status)
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text("${enq.customerName} • ${enq.serviceRequired}", style = MaterialTheme.typography.titleMedium)
-                    Text("${enq.propertyType} • ${enq.projectLocation} • ${formatInr(enq.approxBudget)}", style = MaterialTheme.typography.bodySmall)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    // Source + Category badges
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isExternal) SlateInfoBg else ChampagneGoldSoft,
+                            border = BorderStroke(1.dp, if (isExternal) SlateInfo else ChampagneGold)
+                        ) {
+                            Text(
+                                text = if (isExternal) "External App" else "IVAA App",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isExternal) SlateInfo else ChampagneGoldDark,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isRealEstate) SageSuccessBg else WarmIvory,
+                            border = BorderStroke(1.dp, if (isRealEstate) SageSuccess else HairlineBorder)
+                        ) {
+                            Text(
+                                text = enq.enquiryCategory.ifBlank { "Service Enquiry" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isRealEstate) SageSuccess else DeepCharcoal,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        if (!enq.isRead) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = TerracottaErrorBg
+                            ) {
+                                Text(
+                                    text = "Unread",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TerracottaError,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "${enq.customerName} • ${enq.serviceRequired}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = DeepCharcoal
+                    )
+                    if (enq.propertyTitle.isNotBlank()) {
+                        Text(
+                            text = "Property: ${enq.propertyTitle}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ChampagneGoldDark
+                        )
+                    }
+                    Text(
+                        text = "Phone: ${enq.phone}" + if (enq.email.isNotBlank()) " • ${enq.email}" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DeepCharcoal
+                    )
+                    Text(
+                        text = "${enq.propertyType.ifBlank { "General" }} • ${enq.projectLocation.ifBlank { "Studio" }}" +
+                            if (enq.approxBudget > 0.0) " • ${formatInr(enq.approxBudget)}" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SecondaryGray
+                    )
+                    Text(
+                        text = "Submitted: $submittedTime" +
+                            if (isExternal && enq.sourceAppName.isNotBlank()) " • via ${enq.sourceAppName}" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SecondaryGray
+                    )
                     if (enq.description.isNotBlank()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(enq.description, style = MaterialTheme.typography.bodyMedium, color = DeepCharcoal)
@@ -463,6 +624,40 @@ fun AdminEnquiriesScreen(
                     if (enq.followUpNotes.isNotBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text("Follow-up: ${enq.followUpNotes}", style = MaterialTheme.typography.bodySmall, color = ChampagneGoldDark)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (enq.phone.isNotBlank()) {
+                            IvaaSecondaryButton(
+                                text = "Call",
+                                leadingIcon = Icons.Outlined.Phone,
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_DIAL,
+                                                android.net.Uri.parse("tel:${enq.phone}")
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onMarkEnquiryRead(enq.id, !enq.isRead) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, ChampagneGold)
+                        ) {
+                            Text(
+                                text = if (enq.isRead) "Mark Unread" else "Mark Read",
+                                color = ChampagneGoldDark
+                            )
+                        }
                     }
                 }
             }
@@ -475,23 +670,59 @@ fun AdminEnquiriesScreen(
         AlertDialog(
             onDismissRequest = { selectedEnquiry = null },
             containerColor = PureWhite,
-            title = { Text("Manage Enquiry ${enq.enquiryCode}", style = MaterialTheme.typography.headlineSmall) },
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("Manage Enquiry ${enq.enquiryCode}", style = MaterialTheme.typography.headlineSmall, color = DeepCharcoal) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${enq.customerName} (${enq.phone})", style = MaterialTheme.typography.titleSmall)
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("${enq.customerName} (${enq.phone})", style = MaterialTheme.typography.titleSmall, color = DeepCharcoal)
+                    if (enq.email.isNotBlank()) {
+                        Text("Email: ${enq.email}", style = MaterialTheme.typography.bodySmall, color = SecondaryGray)
+                    }
+                    Text(
+                        text = "Source: ${enq.source} • Category: ${enq.enquiryCategory}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ChampagneGoldDark
+                    )
+                    if (enq.propertyTitle.isNotBlank()) {
+                        Text("Property: ${enq.propertyTitle}", style = MaterialTheme.typography.bodySmall, color = DeepCharcoal)
+                    }
+                    Text(
+                        text = "Time: ${enq.submittedAtDisplay.ifBlank { formatTimestamp(enq.createdAt) }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SecondaryGray
+                    )
+                    if (enq.description.isNotBlank()) {
+                        Surface(shape = RoundedCornerShape(10.dp), color = WarmIvory, border = BorderStroke(1.dp, HairlineBorder)) {
+                            Text(
+                                text = enq.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = DeepCharcoal,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(IvaaCatalog.enquiryStatuses) { st ->
                             FilterChip(selected = newStatus == st, onClick = { newStatus = st }, label = { Text(st) })
                         }
                     }
-                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Follow-up Notes") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("Follow-up Notes") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (enq.status != "Converted") {
                         OutlinedButton(
                             onClick = {
                                 onConvertToProject(enq)
                                 selectedEnquiry = null
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             border = BorderStroke(1.dp, ChampagneGold)
                         ) { Text("Convert to Active Project", color = ChampagneGoldDark) }
                     }

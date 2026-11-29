@@ -232,7 +232,7 @@ service cloud.firestore {
     }
 
     // ========================
-    // 6. ENQUIRIES
+    // 6. ENQUIRIES (Unified IVAA App, External App, Real Estate)
     // ========================
     function isValidEnquiry(data) {
       return isReqString(data, 'enquiryCode', 2, 40) &&
@@ -240,7 +240,7 @@ service cloud.firestore {
              isReqString(data, 'customerName', 1, 120) &&
              isReqString(data, 'email', 3, 200) &&
              isReqString(data, 'phone', 4, 30) &&
-             isReqString(data, 'serviceRequired', 1, 100) &&
+             isReqString(data, 'serviceRequired', 1, 120) &&
              isReqString(data, 'projectLocation', 1, 200) &&
              isReqString(data, 'propertyType', 1, 100) &&
              isNonNegNumber(data, 'approxBudget') &&
@@ -248,6 +248,15 @@ service cloud.firestore {
              (!('referenceImageUris' in data) || data.referenceImageUris == null || (data.referenceImageUris is list && data.referenceImageUris.size() <= 5 && (data.referenceImageUris.size() == 0 || data.referenceImageUris[0] is string))) &&
              data.status in ['New', 'Contacted', 'Discussion', 'Quotation Sent', 'Converted', 'Rejected'] &&
              isOptString(data, 'followUpNotes', 2000) &&
+             isOptString(data, 'source', 60) &&
+             isOptString(data, 'sourceAppName', 120) &&
+             isOptString(data, 'enquiryCategory', 60) &&
+             isOptString(data, 'propertyId', 128) &&
+             isOptString(data, 'propertyTitle', 200) &&
+             (!('isRead' in data) || data.isRead is bool) &&
+             (!('readByAdminIds' in data) || (data.readByAdminIds is list && data.readByAdminIds.size() <= 20)) &&
+             isOptString(data, 'dedupKey', 200) &&
+             isOptString(data, 'submittedAtDisplay', 60) &&
              isValidTs(data.createdAt) &&
              isValidTs(data.updatedAt);
     }
@@ -258,14 +267,14 @@ service cloud.firestore {
 
       allow create: if isSignedIn() && isValidId(enquiryId) && isValidEnquiry(incoming()) &&
                        incoming().keys().hasAll(['enquiryCode', 'userId', 'customerName', 'email', 'phone', 'serviceRequired', 'projectLocation', 'propertyType', 'approxBudget', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['enquiryCode', 'userId', 'customerName', 'email', 'phone', 'serviceRequired', 'projectLocation', 'propertyType', 'approxBudget', 'description', 'referenceImageUris', 'status', 'followUpNotes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['enquiryCode', 'userId', 'customerName', 'email', 'phone', 'serviceRequired', 'projectLocation', 'propertyType', 'approxBudget', 'description', 'referenceImageUris', 'status', 'followUpNotes', 'source', 'sourceAppName', 'enquiryCategory', 'propertyId', 'propertyTitle', 'isRead', 'readByAdminIds', 'dedupKey', 'submittedAtDisplay', 'createdAt', 'updatedAt']) &&
                        (isAdmin() || (incoming().userId == request.auth.uid && incoming().status == 'New'));
 
       allow update: if isSignedIn() && isValidId(enquiryId) && isValidEnquiry(incoming()) && isAdmin() &&
                        incoming().userId == existing().userId &&
                        incoming().enquiryCode == existing().enquiryCode &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'followUpNotes', 'approxBudget', 'description', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'followUpNotes', 'approxBudget', 'description', 'isRead', 'readByAdminIds', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(enquiryId) && isAdmin();
     }
@@ -882,6 +891,155 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'tagline', 'address', 'phone', 'email', 'gstNumber', 'invoicePrefix', 'quotationPrefix', 'defaultTerms', 'gstEnabled', 'defaultGstPercent', 'staffCanUploadPhotos', 'staffCanUpdateMilestones', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(settingId) && isAdmin();
+    }
+
+    // ========================
+    // 21. ENQUIRY INTAKE (Write-Only Customer Dropbox — Admin Read/Promote Only)
+    // ========================
+    function isValidEnquiryIntake(data) {
+      return isReqString(data, 'enquiryCode', 2, 40) &&
+             isReqString(data, 'userId', 1, 128) &&
+             isReqString(data, 'customerName', 2, 120) &&
+             isOptString(data, 'email', 200) &&
+             isReqString(data, 'phone', 6, 30) &&
+             isReqString(data, 'serviceRequired', 1, 120) &&
+             isReqString(data, 'projectLocation', 1, 200) &&
+             isReqString(data, 'propertyType', 1, 100) &&
+             isNonNegNumber(data, 'approxBudget') &&
+             isOptString(data, 'description', 2000) &&
+             data.status == 'New' &&
+             data.source in ['IVAA App'] &&
+             isOptString(data, 'sourceAppName', 120) &&
+             data.enquiryCategory in ['Service Enquiry', 'Service Request', 'Real Estate'] &&
+             isOptString(data, 'propertyId', 128) &&
+             isOptString(data, 'propertyTitle', 200) &&
+             isReqString(data, 'dedupKey', 4, 200) &&
+             isOptString(data, 'submittedAtDisplay', 60) &&
+             isValidTs(data.createdAt);
+    }
+
+    match /enquiryIntake/{intakeId} {
+      allow get: if isAdmin() && isValidId(intakeId);
+      allow list: if isAdmin();
+      allow create: if isValidId(intakeId) && isValidEnquiryIntake(incoming()) &&
+                       incoming().keys().hasAll(['enquiryCode', 'userId', 'customerName', 'phone', 'serviceRequired', 'projectLocation', 'propertyType', 'approxBudget', 'status', 'source', 'enquiryCategory', 'dedupKey', 'createdAt']) &&
+                       incoming().keys().hasOnly(['enquiryCode', 'userId', 'customerName', 'email', 'phone', 'serviceRequired', 'projectLocation', 'propertyType', 'approxBudget', 'description', 'status', 'source', 'sourceAppName', 'enquiryCategory', 'propertyId', 'propertyTitle', 'dedupKey', 'submittedAtDisplay', 'createdAt']);
+      allow update: if isAdmin() && isValidId(intakeId);
+      allow delete: if isAdmin() && isValidId(intakeId);
+    }
+
+    // ========================
+    // 22. REAL ESTATE PROPERTIES (Public Catalog Read, Admin Write Only)
+    // ========================
+    function isValidRealEstateProperty(data) {
+      return isReqString(data, 'propertyCode', 2, 40) &&
+             isReqString(data, 'title', 2, 180) &&
+             data.propertyType in ['Residential', 'Commercial', 'Apartment', 'Independent House', 'Villa', 'Plot / Land'] &&
+             data.listingCategory in ['For Sale', 'For Lease', 'New Launch'] &&
+             isNonNegNumber(data, 'price') &&
+             isOptString(data, 'priceDisplay', 80) &&
+             isReqString(data, 'location', 2, 200) &&
+             isOptString(data, 'areaSqFt', 60) &&
+             isOptString(data, 'bedrooms', 20) &&
+             isOptString(data, 'bathrooms', 20) &&
+             isOptString(data, 'description', 3000) &&
+             isOptString(data, 'highlights', 1000) &&
+             (!('imageUris' in data) || (data.imageUris is list && data.imageUris.size() <= 10)) &&
+             isOptString(data, 'coverDrawableKey', 80) &&
+             data.availabilityStatus in ['Available', 'Reserved', 'Sold'] &&
+             (!('featured' in data) || data.featured is bool) &&
+             isOptString(data, 'createdByAdminId', 128) &&
+             isValidTs(data.createdAt) &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /realEstateProperties/{propertyId} {
+      allow get: if isValidId(propertyId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(propertyId) && isValidRealEstateProperty(incoming()) &&
+                       incoming().keys().hasAll(['propertyCode', 'title', 'propertyType', 'listingCategory', 'price', 'location', 'availabilityStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['propertyCode', 'title', 'propertyType', 'listingCategory', 'price', 'priceDisplay', 'location', 'areaSqFt', 'bedrooms', 'bathrooms', 'description', 'highlights', 'imageUris', 'coverDrawableKey', 'availabilityStatus', 'featured', 'createdByAdminId', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() && isValidId(propertyId) && isValidRealEstateProperty(incoming()) &&
+                       incoming().propertyCode == existing().propertyCode &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(propertyId);
+    }
+
+    // ========================
+    // 23. ADMIN ACCOUNTS REGISTRY (Dynamic Multi-Admin Directory — Admin Only)
+    // ========================
+    function isValidAdminAccountDoc(data) {
+      return isReqString(data, 'adminId', 1, 128) &&
+             isReqString(data, 'displayName', 1, 120) &&
+             isReqString(data, 'email', 3, 200) &&
+             isReqString(data, 'phone', 4, 30) &&
+             isOptString(data, 'linkedAuthUid', 128) &&
+             data.active is bool &&
+             data.isPrimary is bool &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /adminAccounts/{adminId} {
+      allow get: if isAdmin() && isValidId(adminId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminId) && isValidAdminAccountDoc(incoming());
+      allow update: if isAdmin() && isValidId(adminId) && isValidAdminAccountDoc(incoming()) &&
+                       incoming().adminId == existing().adminId;
+      allow delete: if false;
+    }
+
+    // ========================
+    // 24. ADMIN DEVICES (Multi-Device FCM Token Registry — Admin Only)
+    // ========================
+    function isValidAdminDevice(data) {
+      return isReqString(data, 'adminUserId', 1, 128) &&
+             isReqString(data, 'adminName', 1, 120) &&
+             isReqString(data, 'deviceId', 4, 128) &&
+             isReqString(data, 'fcmToken', 10, 512) &&
+             data.platform in ['android', 'ios', 'web'] &&
+             data.active is bool &&
+             isValidTs(data.updatedAt);
+    }
+
+    match /adminDevices/{deviceDocId} {
+      allow get: if isAdmin() && isValidId(deviceDocId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(deviceDocId) && isValidAdminDevice(incoming());
+      allow update: if isAdmin() && isValidId(deviceDocId) && isValidAdminDevice(incoming()) &&
+                       incoming().adminUserId == existing().adminUserId &&
+                       incoming().deviceId == existing().deviceId;
+      allow delete: if isAdmin() && isValidId(deviceDocId);
+    }
+
+    // ========================
+    // 25. CUSTOMER ACTIVITIES (Write-Only Intake, Admin Read/Manage Only)
+    // ========================
+    function isValidCustomerActivity(data) {
+      return isReqString(data, 'customerId', 1, 128) &&
+             isReqString(data, 'customerName', 1, 120) &&
+             isReqString(data, 'phoneNumber', 4, 30) &&
+             isReqString(data, 'activityType', 1, 140) &&
+             isOptString(data, 'timestampDisplay', 60) &&
+             data.readByAdmin is bool &&
+             isOptString(data, 'dedupKey', 200) &&
+             isValidTs(data.createdAt);
+    }
+
+    match /customerActivities/{activityId} {
+      allow get: if isAdmin() && isValidId(activityId);
+      allow list: if isAdmin();
+      allow create: if isValidId(activityId) && isValidCustomerActivity(incoming()) &&
+                       incoming().readByAdmin == false;
+      allow update: if isAdmin() && isValidId(activityId);
+      allow delete: if isAdmin() && isValidId(activityId);
+    }
+
+    // ========================
+    // 26. EMAIL NOTIFICATION QUEUE (Admin Only)
+    // ========================
+    match /mailQueue/{mailId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(mailId);
     }
   }
 }

@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.content.Context
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -9,7 +10,8 @@ import kotlin.random.Random
 
 class IvaaRepository(
     internal val dao: IvaaRecordDao,
-    val session: LocalSession
+    val session: LocalSession,
+    private val appContext: Context? = null
 ) {
     fun requireUserId(): String = session.userId
     fun currentEmail(): String = session.email
@@ -245,9 +247,10 @@ class IvaaRepository(
         category: String,
         relatedId: String = ""
     ) {
-        AdminAuthManager.allAdminUserIds.forEach { adminUid ->
+        val activeAdmins = IvaaNotificationDispatcher.ensureAdminAccountsSeeded(dao)
+        activeAdmins.forEach { admin ->
             sendNotification(
-                userId = adminUid,
+                userId = admin.adminId,
                 title = title,
                 message = message,
                 category = category,
@@ -264,7 +267,8 @@ class IvaaRepository(
                 putDoc("notifications", n.id, IvaaLocalCodec.encodeNotification(n.copy(read = true, updatedAt = now)))
             }
         }
-        if (userId in AdminAuthManager.allAdminUserIds) {
+        val activeAdminIds = IvaaNotificationDispatcher.getActiveAdmins(dao).map { it.adminId }.toSet()
+        if (userId in activeAdminIds) {
             dao.getAllInCollection("customerActivities").forEach { row ->
                 val a = runCatching { IvaaLocalCodec.decodeCustomerActivity(row.docId, row.payloadJson) }.getOrNull()
                 if (a != null && !a.readByAdmin) {
@@ -272,6 +276,30 @@ class IvaaRepository(
                 }
             }
         }
+    }
+
+    // ---- ADMIN ACCOUNTS, DEVICES & EMAIL QUEUE ----
+    fun observeAdminAccounts(): Flow<List<AdminAccountRecord>> =
+        observeList("adminAccounts", IvaaLocalCodec::decodeAdminAccount)
+            .map { list -> list.sortedWith(compareByDescending<AdminAccountRecord> { it.isPrimary }.thenBy { it.adminId }) }
+
+    fun observeAdminDevices(): Flow<List<AdminDeviceRegistration>> =
+        observeList("adminDevices", IvaaLocalCodec::decodeAdminDevice)
+
+    fun observeEmailQueue(): Flow<List<EmailNotificationRecord>> =
+        observeList("mailQueue", IvaaLocalCodec::decodeEmailRecord)
+
+    suspend fun updateAdminContactDetails(adminId: String, email: String, phone: String): Result<Unit> = runCatching {
+        val cleanEmail = IvaaNotificationDispatcher.normalizeEmail(email).take(200)
+        val cleanPhone = phone.trim().take(30)
+        require(cleanEmail.contains("@") && cleanEmail.length >= 5) { "Enter a valid admin email address." }
+        require(cleanPhone.filter { it.isDigit() }.length >= 7) { "Enter a valid admin phone number." }
+        val existing = dao.getDocument("adminAccounts", adminId)?.let {
+            runCatching { IvaaLocalCodec.decodeAdminAccount(adminId, it.payloadJson) }.getOrNull()
+        } ?: error("Admin account not found.")
+        val updated = existing.copy(email = cleanEmail, phone = cleanPhone, updatedAt = Timestamp.now())
+        putDoc("adminAccounts", adminId, IvaaLocalCodec.encodeAdminAccount(updated))
+        appContext?.let { IvaaCloudSyncEngine.syncAdminAccountsToCloud(it, dao) }
     }
 
     // ---- CUSTOMERS ----
@@ -402,48 +430,204 @@ class IvaaRepository(
         propertyType: String,
         approxBudget: Double,
         description: String,
-        referenceImageUris: List<String>
+        referenceImageUris: List<String>,
+        enquiryCategory: String = "Service Enquiry",
+        propertyId: String = "",
+        propertyTitle: String = ""
     ): Result<Unit> = runCatching {
         val id = newId()
         val now = Timestamp.now()
+        val cleanName = customerName.trim().take(120)
+        val cleanPhone = phone.trim().take(30)
+        val cleanService = serviceRequired.trim().take(120)
+        require(cleanName.length >= 2) { "Please enter your full name." }
+        require(cleanPhone.filter { it.isDigit() }.length >= 7) { "Please enter a valid mobile number." }
+
+        val dedupKey = IvaaNotificationDispatcher.buildDedupKey(
+            phone = cleanPhone,
+            category = enquiryCategory,
+            serviceOrTitle = propertyTitle.ifBlank { cleanService },
+            source = "IVAA App"
+        )
         val enq = Enquiry(
             id = id,
-            enquiryCode = generateCode("IVAA-ENQ"),
+            enquiryCode = generateCode(if (enquiryCategory == "Real Estate") "IVAA-RE-ENQ" else "IVAA-ENQ"),
             userId = requireUserId(),
-            customerName = customerName.trim().take(120),
-            email = email.trim().take(200),
-            phone = phone.trim().take(30),
-            serviceRequired = serviceRequired.trim().take(100),
-            projectLocation = projectLocation.trim().take(200),
-            propertyType = propertyType.trim().take(100),
+            customerName = cleanName,
+            email = email.trim().ifBlank { currentEmail() }.take(200),
+            phone = cleanPhone,
+            serviceRequired = cleanService,
+            projectLocation = projectLocation.trim().ifBlank { "Not specified" }.take(200),
+            propertyType = propertyType.trim().ifBlank { "General" }.take(100),
             approxBudget = approxBudget.coerceAtLeast(0.0),
             description = description.trim().take(2000),
             referenceImageUris = referenceImageUris.take(5),
             status = "New",
             followUpNotes = "",
+            source = "IVAA App",
+            sourceAppName = "IVAA Architects & Interiors",
+            enquiryCategory = enquiryCategory,
+            propertyId = propertyId.trim().take(128),
+            propertyTitle = propertyTitle.trim().take(200),
+            isRead = false,
+            readByAdminIds = emptyList(),
+            dedupKey = dedupKey,
+            submittedAtDisplay = formatDateTimeNow(),
             createdAt = now,
             updatedAt = now
         )
-        putDoc("enquiries", id, IvaaLocalCodec.encodeEnquiry(enq))
-        recordAdminCustomerActivity(
-            customerId = enq.userId,
-            customerName = enq.customerName,
-            phoneNumber = enq.phone,
-            activityType = "Enquiry: ${enq.serviceRequired}",
-            relatedId = id
-        )
+        val summary = IvaaNotificationDispatcher.ingestEnquiryAndNotifyAdmins(dao, enq)
+
+        // Push to central Cloud Firestore so BOTH Admin 1 and Admin 2 phones receive it immediately.
+        // Never pretend cloud delivery succeeded if Firestore rejects or is unreachable.
+        if (!summary.wasDuplicate && appContext != null) {
+            val cloudResult = IvaaCloudSyncEngine.pushCustomerEnquiryToCloud(appContext, summary.enquiry)
+            if (cloudResult.isFailure) {
+                throw IllegalStateException(
+                    "Enquiry saved on this phone, but cloud delivery failed: ${cloudResult.exceptionOrNull()?.localizedMessage ?: "Check internet connection"}"
+                )
+            }
+        }
     }
+
+    suspend fun createRealEstateEnquiry(
+        property: RealEstateProperty,
+        customerName: String,
+        phone: String,
+        email: String,
+        message: String
+    ): Result<Unit> = createEnquiry(
+        customerName = customerName,
+        email = email,
+        phone = phone,
+        serviceRequired = "Real Estate — ${property.propertyType}",
+        projectLocation = property.location,
+        propertyType = property.propertyType,
+        approxBudget = property.price,
+        description = message.trim().ifBlank { "Interested in ${property.title} (${property.propertyCode}) at ${property.location}." },
+        referenceImageUris = emptyList(),
+        enquiryCategory = "Real Estate",
+        propertyId = property.id,
+        propertyTitle = property.title
+    )
 
     suspend fun updateEnquiryStatus(enquiryId: String, status: String, followUpNotes: String): Result<Unit> = runCatching {
         val row = dao.getDocument("enquiries", enquiryId) ?: return@runCatching
         val enq = IvaaLocalCodec.decodeEnquiry(enquiryId, row.payloadJson)
-        putDoc(
-            "enquiries",
-            enquiryId,
-            IvaaLocalCodec.encodeEnquiry(
-                enq.copy(status = status, followUpNotes = followUpNotes.trim().take(2000), updatedAt = Timestamp.now())
-            )
+        val updated = enq.copy(
+            status = status,
+            followUpNotes = followUpNotes.trim().take(2000),
+            isRead = true,
+            readByAdminIds = (enq.readByAdminIds + requireUserId()).distinct(),
+            updatedAt = Timestamp.now()
         )
+        putDoc("enquiries", enquiryId, IvaaLocalCodec.encodeEnquiry(updated))
+        appContext?.let { IvaaCloudSyncEngine.pushEnquiryUpdateToCloud(it, updated) }
+    }
+
+    suspend fun markEnquiryRead(enquiryId: String, read: Boolean = true): Result<Unit> = runCatching {
+        val row = dao.getDocument("enquiries", enquiryId) ?: return@runCatching
+        val enq = IvaaLocalCodec.decodeEnquiry(enquiryId, row.payloadJson)
+        val nextReaders = if (read) (enq.readByAdminIds + requireUserId()).distinct() else emptyList()
+        val updated = enq.copy(isRead = read, readByAdminIds = nextReaders, updatedAt = Timestamp.now())
+        putDoc("enquiries", enquiryId, IvaaLocalCodec.encodeEnquiry(updated))
+        appContext?.let { IvaaCloudSyncEngine.pushEnquiryUpdateToCloud(it, updated) }
+    }
+
+    // ---- REAL ESTATE PROPERTIES ----
+    fun observeAllRealEstateProperties(): Flow<List<RealEstateProperty>> =
+        observeList("realEstateProperties", IvaaLocalCodec::decodeRealEstateProperty)
+
+    suspend fun saveRealEstateProperty(
+        existingId: String?,
+        title: String,
+        propertyType: String,
+        listingCategory: String,
+        price: Double,
+        location: String,
+        areaSqFt: String,
+        bedrooms: String,
+        bathrooms: String,
+        description: String,
+        highlights: String,
+        imageUris: List<String>,
+        availabilityStatus: String,
+        featured: Boolean
+    ): Result<Unit> = runCatching {
+        val cleanTitle = title.trim().take(180)
+        val cleanLoc = location.trim().take(200)
+        require(cleanTitle.length >= 2) { "Property title is required." }
+        require(cleanLoc.length >= 2) { "Property location is required." }
+        require(price >= 0.0) { "Property price must be valid." }
+
+        val now = Timestamp.now()
+        val isNew = existingId.isNullOrBlank()
+        val id = existingId?.takeIf { it.isNotBlank() } ?: newId()
+        val existing = dao.getDocument("realEstateProperties", id)?.let {
+            runCatching { IvaaLocalCodec.decodeRealEstateProperty(id, it.payloadJson) }.getOrNull()
+        }
+        val coverKey = when (propertyType) {
+            "Commercial" -> "commercial"
+            "Apartment" -> "interior"
+            "Villa", "Independent House" -> "villa"
+            "Plot / Land" -> "construction"
+            else -> "welcome"
+        }
+        val property = RealEstateProperty(
+            id = id,
+            propertyCode = existing?.propertyCode?.ifBlank { generateCode("IVAA-RE") } ?: generateCode("IVAA-RE"),
+            title = cleanTitle,
+            propertyType = propertyType.ifBlank { "Residential" },
+            listingCategory = listingCategory.ifBlank { "For Sale" },
+            price = price,
+            priceDisplay = if (price > 0) formatInr(price) else "Price on Request",
+            location = cleanLoc,
+            areaSqFt = areaSqFt.trim().take(60),
+            bedrooms = bedrooms.trim().take(20),
+            bathrooms = bathrooms.trim().take(20),
+            description = description.trim().take(3000),
+            highlights = highlights.trim().take(1000),
+            imageUris = imageUris.take(10),
+            coverDrawableKey = coverKey,
+            availabilityStatus = availabilityStatus.ifBlank { "Available" },
+            featured = featured,
+            createdByAdminId = existing?.createdByAdminId?.ifBlank { requireUserId() } ?: requireUserId(),
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now
+        )
+        putDoc("realEstateProperties", id, IvaaLocalCodec.encodeRealEstateProperty(property))
+        if (appContext != null) {
+            val cloud = IvaaCloudSyncEngine.syncRealEstatePropertyToCloud(appContext, property, isNew = isNew)
+            if (cloud.isFailure) {
+                throw IllegalStateException(
+                    "Property saved locally, but cloud sync requires Admin Cloud Sync: ${cloud.exceptionOrNull()?.localizedMessage}"
+                )
+            }
+        }
+    }
+
+    suspend fun updateRealEstatePriceAndStatus(
+        propertyId: String,
+        newPrice: Double,
+        newStatus: String
+    ): Result<Unit> = runCatching {
+        val row = dao.getDocument("realEstateProperties", propertyId) ?: error("Property not found.")
+        val existing = IvaaLocalCodec.decodeRealEstateProperty(propertyId, row.payloadJson)
+        val updated = existing.copy(
+            price = newPrice.coerceAtLeast(0.0),
+            priceDisplay = if (newPrice > 0) formatInr(newPrice) else "Price on Request",
+            availabilityStatus = newStatus.ifBlank { existing.availabilityStatus },
+            updatedAt = Timestamp.now()
+        )
+        putDoc("realEstateProperties", propertyId, IvaaLocalCodec.encodeRealEstateProperty(updated))
+        if (appContext != null) {
+            IvaaCloudSyncEngine.syncRealEstatePropertyToCloud(appContext, updated, isNew = false)
+        }
+    }
+
+    suspend fun deleteRealEstateProperty(propertyId: String): Result<Unit> = runCatching {
+        dao.deleteDocument("realEstateProperties", propertyId)
+        appContext?.let { IvaaCloudSyncEngine.deleteRealEstatePropertyFromCloud(it, propertyId) }
     }
 
     // ---- PROJECTS, MILESTONES & PROJECT UPDATES ----

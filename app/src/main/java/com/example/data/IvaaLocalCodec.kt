@@ -174,6 +174,15 @@ internal object IvaaLocalCodec {
         put("referenceImageUris", listToJson(e.referenceImageUris))
         put("status", e.status)
         put("followUpNotes", e.followUpNotes)
+        put("source", e.source)
+        put("sourceAppName", e.sourceAppName)
+        put("enquiryCategory", e.enquiryCategory)
+        put("propertyId", e.propertyId)
+        put("propertyTitle", e.propertyTitle)
+        put("isRead", e.isRead)
+        put("readByAdminIds", listToJson(e.readByAdminIds))
+        put("dedupKey", e.dedupKey)
+        put("submittedAtDisplay", e.submittedAtDisplay)
         put("createdAt", tsToMs(e.createdAt))
         put("updatedAt", tsToMs(e.updatedAt))
     }.toString()
@@ -195,6 +204,15 @@ internal object IvaaLocalCodec {
             referenceImageUris = jsonToList(o.optJSONArray("referenceImageUris")),
             status = o.optString("status", "New"),
             followUpNotes = o.optString("followUpNotes"),
+            source = o.optString("source", "IVAA App").ifBlank { "IVAA App" },
+            sourceAppName = o.optString("sourceAppName", "IVAA Architects & Interiors").ifBlank { "IVAA Architects & Interiors" },
+            enquiryCategory = o.optString("enquiryCategory", "Service Enquiry").ifBlank { "Service Enquiry" },
+            propertyId = o.optString("propertyId"),
+            propertyTitle = o.optString("propertyTitle"),
+            isRead = o.optBoolean("isRead", false),
+            readByAdminIds = jsonToList(o.optJSONArray("readByAdminIds")),
+            dedupKey = o.optString("dedupKey"),
+            submittedAtDisplay = o.optString("submittedAtDisplay"),
             createdAt = msToTs(o.optLong("createdAt")),
             updatedAt = msToTs(o.optLong("updatedAt"))
         )
@@ -752,6 +770,128 @@ internal object IvaaLocalCodec {
             timestampDisplay = o.optString("timestampDisplay"),
             readByAdmin = o.optBoolean("readByAdmin", false),
             dedupKey = o.optString("dedupKey"),
+            createdAt = msToTs(o.optLong("createdAt"))
+        )
+    }
+
+    fun encodeRealEstateProperty(p: RealEstateProperty): String = JSONObject().apply {
+        put("propertyCode", p.propertyCode)
+        put("title", p.title)
+        put("propertyType", p.propertyType)
+        put("listingCategory", p.listingCategory)
+        put("price", p.price)
+        put("priceDisplay", p.priceDisplay)
+        put("location", p.location)
+        put("areaSqFt", p.areaSqFt)
+        put("bedrooms", p.bedrooms)
+        put("bathrooms", p.bathrooms)
+        put("description", p.description)
+        put("highlights", p.highlights)
+        put("imageUris", listToJson(p.imageUris))
+        put("coverDrawableKey", p.coverDrawableKey)
+        put("availabilityStatus", p.availabilityStatus)
+        put("featured", p.featured)
+        put("createdByAdminId", p.createdByAdminId)
+        put("createdAt", tsToMs(p.createdAt))
+        put("updatedAt", tsToMs(p.updatedAt))
+    }.toString()
+
+    fun decodeRealEstateProperty(id: String, json: String): RealEstateProperty {
+        val o = JSONObject(json)
+        return RealEstateProperty(
+            id = id,
+            propertyCode = o.optString("propertyCode"),
+            title = o.optString("title"),
+            propertyType = o.optString("propertyType", "Residential"),
+            listingCategory = o.optString("listingCategory", "For Sale"),
+            price = o.optDouble("price", 0.0),
+            priceDisplay = o.optString("priceDisplay"),
+            location = o.optString("location"),
+            areaSqFt = o.optString("areaSqFt"),
+            bedrooms = o.optString("bedrooms"),
+            bathrooms = o.optString("bathrooms"),
+            description = o.optString("description"),
+            highlights = o.optString("highlights"),
+            imageUris = jsonToList(o.optJSONArray("imageUris")),
+            coverDrawableKey = o.optString("coverDrawableKey", "villa"),
+            availabilityStatus = o.optString("availabilityStatus", "Available"),
+            featured = o.optBoolean("featured", false),
+            createdByAdminId = o.optString("createdByAdminId"),
+            createdAt = msToTs(o.optLong("createdAt")),
+            updatedAt = msToTs(o.optLong("updatedAt"))
+        )
+    }
+
+    fun encodeAdminAccount(a: AdminAccountRecord): String = JSONObject().apply {
+        put("adminId", a.adminId)
+        put("displayName", a.displayName)
+        put("email", a.email)
+        put("phone", a.phone)
+        put("linkedAuthUid", a.linkedAuthUid)
+        put("active", a.active)
+        put("isPrimary", a.isPrimary)
+        put("updatedAt", tsToMs(a.updatedAt))
+    }.toString()
+
+    fun decodeAdminAccount(id: String, json: String): AdminAccountRecord {
+        val o = JSONObject(json)
+        return AdminAccountRecord(
+            id = id,
+            adminId = o.optString("adminId", id),
+            displayName = o.optString("displayName"),
+            email = o.optString("email"),
+            phone = o.optString("phone"),
+            linkedAuthUid = o.optString("linkedAuthUid"),
+            active = o.optBoolean("active", true),
+            isPrimary = o.optBoolean("isPrimary", false),
+            updatedAt = msToTs(o.optLong("updatedAt"))
+        )
+    }
+
+    fun encodeAdminDevice(d: AdminDeviceRegistration): String = JSONObject().apply {
+        put("adminUserId", d.adminUserId)
+        put("adminName", d.adminName)
+        put("deviceId", d.deviceId)
+        put("fcmToken", d.fcmToken)
+        put("platform", d.platform)
+        put("active", d.active)
+        put("updatedAt", tsToMs(d.updatedAt))
+    }.toString()
+
+    fun decodeAdminDevice(id: String, json: String): AdminDeviceRegistration {
+        val o = JSONObject(json)
+        return AdminDeviceRegistration(
+            id = id,
+            adminUserId = o.optString("adminUserId"),
+            adminName = o.optString("adminName"),
+            deviceId = o.optString("deviceId"),
+            fcmToken = o.optString("fcmToken"),
+            platform = o.optString("platform", "android"),
+            active = o.optBoolean("active", true),
+            updatedAt = msToTs(o.optLong("updatedAt"))
+        )
+    }
+
+    fun encodeEmailRecord(e: EmailNotificationRecord): String = JSONObject().apply {
+        put("toEmails", listToJson(e.toEmails))
+        put("subject", e.subject)
+        put("body", e.body)
+        put("enquiryId", e.enquiryId)
+        put("source", e.source)
+        put("status", e.status)
+        put("createdAt", tsToMs(e.createdAt))
+    }.toString()
+
+    fun decodeEmailRecord(id: String, json: String): EmailNotificationRecord {
+        val o = JSONObject(json)
+        return EmailNotificationRecord(
+            id = id,
+            toEmails = jsonToList(o.optJSONArray("toEmails")),
+            subject = o.optString("subject"),
+            body = o.optString("body"),
+            enquiryId = o.optString("enquiryId"),
+            source = o.optString("source", "IVAA App"),
+            status = o.optString("status", "Queued"),
             createdAt = msToTs(o.optLong("createdAt"))
         )
     }

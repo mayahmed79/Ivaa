@@ -37,8 +37,8 @@ object AdminAuthManager {
         AdminAccount(
             userId = "local_admin_ahmed",
             displayName = "Ahmed Ali",
-            email = "ahmed.ali@ivaa.in",
-            phone = "+91 98400 10001",
+            email = "mayahmed79@gmail.com",
+            phone = "+91 93447 88139",
             saltHex = "1be8de0ba59681bd046b2dce90bbe257",
             hashHex = "658acc6082451eca8b62c28087fee586896b4c811e183a9422e2b0336f7f6978"
         ),
@@ -53,6 +53,19 @@ object AdminAuthManager {
     )
 
     val allAdminUserIds: List<String> = adminAccounts.map { it.userId }
+
+    fun defaultAdminRecords(): List<AdminAccountRecord> = adminAccounts.mapIndexed { idx, acct ->
+        AdminAccountRecord(
+            id = acct.userId,
+            adminId = acct.userId,
+            displayName = acct.displayName,
+            email = acct.email,
+            phone = acct.phone,
+            linkedAuthUid = "",
+            active = true,
+            isPrimary = idx == 0
+        )
+    }
 
     suspend fun authenticate(nameInput: String, passwordInput: String): AdminAuthResult =
         withContext(Dispatchers.Default) {

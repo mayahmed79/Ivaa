@@ -187,12 +187,13 @@ object CustomerAuthRepository {
                     append("Time: $timeStr")
                 }
 
-                // Notify ALL authorized IVAA administrators
-                AdminAuthManager.allAdminUserIds.forEach { adminUid ->
-                    val notifId = "act_${eventId}_${adminUid.takeLast(6)}"
+                // Notify ALL active IVAA administrators dynamically from the database
+                val activeAdmins = IvaaNotificationDispatcher.ensureAdminAccountsSeeded(dao)
+                activeAdmins.forEach { admin ->
+                    val notifId = "act_${eventId}_${admin.adminId.takeLast(8)}"
                     val notif = AppNotification(
                         id = notifId,
-                        userId = adminUid,
+                        userId = admin.adminId,
                         title = "New Customer Activity",
                         message = alertMessage,
                         category = "Customer Activity",

@@ -46,6 +46,7 @@ class IvaaViewModel(
     init {
         viewModelScope.launch {
             repo.ensureLocalSessionProfile()
+            IvaaNotificationDispatcher.ensureAdminAccountsSeeded(repo.dao)
         }
     }
 
@@ -221,6 +222,24 @@ class IvaaViewModel(
     val customerActivities: StateFlow<List<CustomerActivityEvent>> = activeRoleFlow.flatMapLatest { role ->
         if (role == UserRole.ADMIN) repo.observeCustomerActivities() else flowOf(emptyList())
     }.toRoleSafeState()
+
+    val realEstateProperties: StateFlow<List<RealEstateProperty>> = activeRoleFlow.flatMapLatest { role ->
+        if (role != null) repo.observeAllRealEstateProperties() else flowOf(emptyList())
+    }.toRoleSafeState()
+
+    val adminAccounts: StateFlow<List<AdminAccountRecord>> = activeRoleFlow.flatMapLatest { role ->
+        if (role == UserRole.ADMIN) repo.observeAdminAccounts() else flowOf(emptyList())
+    }.toRoleSafeState()
+
+    val adminDevices: StateFlow<List<AdminDeviceRegistration>> = activeRoleFlow.flatMapLatest { role ->
+        if (role == UserRole.ADMIN) repo.observeAdminDevices() else flowOf(emptyList())
+    }.toRoleSafeState()
+
+    val emailQueue: StateFlow<List<EmailNotificationRecord>> = activeRoleFlow.flatMapLatest { role ->
+        if (role == UserRole.ADMIN) repo.observeEmailQueue() else flowOf(emptyList())
+    }.toRoleSafeState()
+
+    val cloudSyncState: StateFlow<CloudSyncState> = IvaaCloudSyncEngine.syncState
 
     fun clearBanner() { _bannerMessage.value = null }
     fun clearError() { _errorMessage.value = null }
